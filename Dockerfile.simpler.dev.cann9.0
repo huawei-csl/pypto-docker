@@ -50,7 +50,7 @@
 # INSIDE CONTAINER (only if FORK_REMOTE_URL was set at build time):
 #   cd ${SIMPLER_DIR}
 #   git checkout -b my-branch <fork-remote>/some-remote-branch
-#   pip install --no-build-isolation -e ".[test]"   # only needed again after checkout
+#   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" -e ".[test]"   # only needed again after checkout
 #
 # HCCL: LD_PRELOAD is intentionally NOT baked in here either — same VS Code
 # attach-hang reason as the base image (debugging_skills/SKILL.md). A
@@ -99,8 +99,14 @@ RUN if [ -n "${FORK_REMOTE_URL}" ]; then \
 # editable so source edits made inside the container take effect without a
 # full reinstall. Uses the '[test]' extra (matches simpler CI/sim images —
 # no '[dev]' extra is known to exist for simpler).
+# BUILD_TARGETS must match the base image's (simpler.cann9.0 does not export it
+# as ENV): without it simpler builds its default target list, which includes the
+# A5 onboard runtime and fails on CANN 9.0 ("A5 onboard build requires CANN HCCL
+# channel-config APIs"). For an A5 dev layer pass BUILD_TARGETS=build_package_a5.
+ARG BUILD_TARGETS="build_package_a2a3;build_package_sim"
 RUN --mount=type=cache,target=/root/.cache/pip \
-    cd "${SIMPLER_DIR}" && pip install --no-build-isolation -e ".[test]"
+    cd "${SIMPLER_DIR}" && pip install --no-build-isolation \
+      --config-settings "build.targets=${BUILD_TARGETS}" -e ".[test]"
 
 # hccl-preload shell function is inherited from the base image.
 
