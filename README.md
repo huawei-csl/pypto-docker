@@ -394,8 +394,8 @@ Inside the container:
 
 ```bash
 cd /opt/pypto-lib
-python examples/beginner/hello_world.py -p a2a3sim
-python examples/advanced/allreduce.py -p a2a3sim
+python examples/beginner/hello_world.py -p a2a3 --sim
+python examples/advanced/allreduce.py -p a2a3 --sim
 python models/deepseek_v4_flash_dspark/decode_moe.py -p a2a3 --sim
 pytest tests/golden -v
 ```

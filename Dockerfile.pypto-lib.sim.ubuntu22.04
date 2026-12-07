@@ -47,8 +47,8 @@
 # QUICK CHECKS INSIDE CONTAINER:
 #   cd /opt/pypto-lib
 #   python -c "import pypto; import golden; print('ok')"
-#   python examples/beginner/hello_world.py -p a2a3sim
-#   python examples/advanced/allreduce.py -p a2a3sim
+#   python examples/beginner/hello_world.py -p a2a3 --sim
+#   python examples/advanced/allreduce.py -p a2a3 --sim
 #   python models/deepseek_v4_flash_dspark/decode_moe.py -p a2a3 --sim
 #   pytest tests -v                     # pypto-lib CI unit-tests job
 #   pytest tests/golden -v              # focused golden subset
