@@ -22,6 +22,10 @@ triggers:
 
 # PyPTO Dockerfile construction
 
+> Every Dockerfile opens with an **AGENT SUMMARY** block (IMAGE, WHAT, BASE, BUILD, NEEDS NPU,
+> PINS, VERIFY BUILD, COST, DOCS). Keep it accurate when you change a Dockerfile; repo-wide
+> rules are in [`../AGENTS.md`](../AGENTS.md).
+
 > **Location:** the Dockerfiles, `scripts/`, and `docker-entrypoint-cann.sh` described
 > here live in this repo (the repo root). Run build and update commands from the repo root;
 > this file is the construction knowledge that

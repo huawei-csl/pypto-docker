@@ -1,3 +1,16 @@
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        (no fixed tag)  EXPERIMENTAL, personal
+# WHAT:         copies two python/pypto/ir files (tasktile export) over a sim image, no rebuild;
+#               for pure-Python iteration on the xdsl/tasktile experiment only
+# BASE:         pypto3-hw-native-sys:sim-xdsl-tasktile — NOT built by any script here (see sim.local)
+# BUILD:        docker build -f <this file> -t <tag> <staging dir containing python/pypto/ir/...>
+# NEEDS NPU:    never
+# PINS:         none
+# VERIFY BUILD: docker run --rm <tag> python -c "import pypto.ir"
+# COST:         tiny layer
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+# ----------------------------------------------------------------------------
+#
 # Small local simulation overlay for pure-Python PyPTO changes.
 # Build with a staging context containing python/pypto/ir files.
 ARG BASE_IMAGE=pypto3-hw-native-sys:sim-xdsl-tasktile

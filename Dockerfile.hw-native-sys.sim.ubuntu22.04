@@ -1,4 +1,17 @@
 # syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto3-hw-native-sys:sim
+# WHAT:         pypto + simpler + pto-isa + ptoas for simulation only (a2a3sim / a5sim)
+# BASE:         ubuntu:22.04 (no CANN)
+# BUILD:        ./scripts/build-sim-images.sh pypto   (build context = this repo; x86_64)
+# NEEDS NPU:    never; safe to build and run on any machine, no queue
+# PINS:         PYPTO_COMMIT, PTOAS_VERSION (pto-isa auto from runtime/pto_isa.pin);
+#               after a bump run scripts/dockerfile-sync-check.sh
+# VERIFY BUILD: docker run --rm pypto3-hw-native-sys:sim bash -lc 'python -c "import pypto" && ptoas --version'
+# COST:         10.6 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+# ----------------------------------------------------------------------------
+#
 # Standalone PyPTO local simulation image (x86_64, no NPU required)
 #
 # Purpose:

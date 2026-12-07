@@ -1,4 +1,24 @@
 # syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto3-dev:cann9
+# WHAT:         personal dev layer: git identity, optional fork remote, editable pypto install
+# BASE:         pypto3-hw-native-sys:cann9  (BASE_IMAGE; build it first)
+# BUILD:        ./scripts/build-npu-dev-images.sh pypto   (build context = this repo)
+#               identity/fork come from scripts/dev-identity.env (gitignored); else generic placeholders
+# NEEDS NPU:    not to build; same run rules as the base image
+# PINS:         none of its own (inherits the base); CLAUDE_VERSION for the bundled CLI
+# VERIFY BUILD: docker run --rm pypto3-dev:cann9 bash -lc 'git remote -v && python -c "import pypto"'
+# COST:         a few min on a built base, mostly the Claude CLI install
+#               (--build-arg INSTALL_CLAUDE=0 skips it); 17.5 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
 # Personal dev layer on top of pypto3-hw-native-sys:cann9.
 #
 # Bakes your git identity + (optionally) a fork remote + an editable install

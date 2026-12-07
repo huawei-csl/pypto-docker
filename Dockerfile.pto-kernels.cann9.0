@@ -1,4 +1,24 @@
 # syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pto-kernels:cann9
+# WHAT:         pto-kernels build + CANN CA-model simulation + real-NPU pytest (one image for both)
+# BASE:         quay.io/ascend/cann:${CANN_VERSION}-910b-ubuntu22.04-py3.12  (default 9.2.1, as its CI)
+# BUILD:        ./scripts/build-npu-images.sh pto-kernels   (stdin build, no context)
+# NEEDS NPU:    no for build, wheel and SIMULATION (CA model); yes for the REAL NPU pytest suite
+# PINS:         PTO_KERNELS_COMMIT, CANN_VERSION (must match pto-kernels .gitlab-ci.yml);
+#               after a bump run scripts/dockerfile-sync-check.sh
+# VERIFY BUILD: docker run --rm pto-kernels:cann9 bash -lc 'python3 -c "import pto_kernels"'
+#               (the build already asserts bisheng/simulator/msprof/torch_npu exist)
+# COST:         ~9 min on an atlas host with a warm BuildKit cache; 13.7 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
 # pto-kernels image for Ascend 910B — build, CA-model simulation, real-NPU runs
 #
 # Standalone: clones huawei-csl/pto-kernels from GitHub at build time; no local

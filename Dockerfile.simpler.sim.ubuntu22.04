@@ -1,4 +1,17 @@
 # syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        simpler-hw-native-sys:sim
+# WHAT:         simpler + pto-isa for simulation only (a2a3sim / a5sim); mirrors simpler CI st-sim-a2a3
+# BASE:         ubuntu:22.04 (no CANN, no pypto)
+# BUILD:        ./scripts/build-sim-images.sh simpler   (build context = this repo: it COPYs scripts/run-simpler-l3-sim.sh)
+# NEEDS NPU:    never; safe to build and run on any machine, no queue
+# PINS:         SIMPLER_COMMIT (pto-isa auto from simpler's pto_isa.pin unless PTO_ISA_COMMIT is set);
+#               after a bump run scripts/dockerfile-sync-check.sh
+# VERIFY BUILD: docker run --rm simpler-hw-native-sys:sim bash -lc 'python -c "import simpler"'
+# COST:         5.0 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+# ----------------------------------------------------------------------------
+#
 # Standalone simpler local simulation image (x86_64, no NPU required)
 #
 # Purpose:

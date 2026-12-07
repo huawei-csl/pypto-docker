@@ -1,3 +1,15 @@
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto-lib-hw-native-sys:sim
+# WHAT:         pypto-lib checkout on top of the pypto sim image (examples/models on a2a3sim / a5sim)
+# BASE:         pypto3-hw-native-sys:sim  (BASE_IMAGE; build it first)
+# BUILD:        docker build -t pypto-lib-hw-native-sys:sim -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
+# NEEDS NPU:    never; safe to build and run on any machine, no queue
+# PINS:         PYPTO_LIB_COMMIT here; pypto/pto-isa/ptoas come from the base image
+# VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:sim bash -lc 'python -c "import pypto, golden"'
+# COST:         10.6 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+# ----------------------------------------------------------------------------
+#
 # pypto-lib simulation image (x86_64, no NPU required)
 #
 # Purpose:

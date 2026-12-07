@@ -23,6 +23,7 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Thin layer on `pypto3-hw-native-sys:cann9` with a baked `pypto-lib` checkout for onboard NPU model runs.
 - [Dockerfile.pto-kernels.cann9.0](Dockerfile.pto-kernels.cann9.0): Standalone pto-kernels image (CANN 9.2.1 base; clones `huawei-csl/pto-kernels`) — CA-model simulation, kernel/wheel builds, and real-NPU pytest runs.
 - [docker-entrypoint-cann.sh](docker-entrypoint-cann.sh): Runtime helper for workspace/runtime symlink handling.
+- [AGENTS.md](AGENTS.md): **Start here if you are an agent** — image catalogue, the rules (queue, shared tags, pins, secrets), and the AGENT SUMMARY block every Dockerfile opens with.
 - [TASK_QUEUE.md](TASK_QUEUE.md): **Working on any NPU host** (all run the queue) — join containers to the NPU card queue (`task-submit`), run tests/distributed jobs under it, pitfalls and troubleshooting.
 - [scripts/](scripts/): Image build scripts (`build-npu-images.sh`, `build-sim-images.sh`, `build-npu-dev-images.sh`, `fetch-pull-mains.sh`, `run-simpler-l3-sim.sh`) plus queue helpers (`attach-taskqueue.sh`, `queue-smoke.sh`).
 

@@ -1,4 +1,24 @@
 # syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto3-hw-native-sys:cann9   (variants: :cann9.2 via CANN_VERSION, :a5 via --a5)
+# WHAT:         pypto + simpler runtime + pto-isa + ptoas, for real Ascend 910B (a2a3) runs
+# BASE:         quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12  (default 9.0.0, 910b)
+# BUILD:        ./scripts/build-npu-images.sh pypto   (stdin build, no context: see BUILD below)
+# NEEDS NPU:    not to build (needs GitHub only); yes to run device tests
+# PINS:         PYPTO_COMMIT, PTOAS_VERSION (pto-isa auto from runtime/pto_isa.pin);
+#               after a bump run scripts/dockerfile-sync-check.sh
+# VERIFY BUILD: docker run --rm pypto3-hw-native-sys:cann9 bash -lc 'python -c "import pypto" && ptoas --version'
+#               (no device flags = touches no card, so no queue needed)
+# COST:         ~9 min on an atlas host with a warm BuildKit cache; 18.6 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
 # Standalone PyPTO dev image for Ascend 910B
 #
 # No local files required — everything is cloned from GitHub at build time.

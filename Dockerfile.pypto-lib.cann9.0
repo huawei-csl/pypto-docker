@@ -1,3 +1,21 @@
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto-lib-hw-native-sys:cann9
+# WHAT:         pypto-lib checkout + model deps on top of the pypto NPU image (onboard model runs)
+# BASE:         pypto3-hw-native-sys:cann9  (BASE_IMAGE; build it first)
+# BUILD:        docker build -t pypto-lib-hw-native-sys:cann9 - < Dockerfile.pypto-lib.cann9.0
+# NEEDS NPU:    not to build; yes to run examples/models on a device
+# PINS:         PYPTO_LIB_COMMIT here; pypto/pto-isa/ptoas/torch come from the base image
+# VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:cann9 bash -lc 'python -c "import pypto, torch, safetensors, transformers"'
+# COST:         ~1-2 min on top of a built base; 18.9 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
 # pypto-lib Ascend 910B image (real NPU, a2a3 / a5)
 #
 # Purpose:
