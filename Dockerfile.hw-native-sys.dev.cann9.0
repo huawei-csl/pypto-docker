@@ -25,7 +25,7 @@
 # so a `docker run` drops you straight into a ready-to-hack pypto checkout,
 # instead of re-running the same setup by hand every time. Defaults are
 # generic — pass --build-arg GIT_USER_NAME/GIT_USER_EMAIL/FORK_REMOTE_URL to
-# personalize (see ../pypto-tooling/personal_setup.md for one example).
+# personalize (see https://github.com/georgebisbas/pypto-tooling/blob/main/personal_setup.md for one example).
 #
 # PREREQUISITE — build the base image first:
 #   ./scripts/build-npu-images.sh pypto

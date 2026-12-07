@@ -21,7 +21,7 @@
 #
 # Env overrides (only applied if non-empty; otherwise Dockerfile defaults apply):
 #   CANN_VERSION      selects base image tag and cann-* paths (defaults:
-#                     pypto/simpler 9.0.0, pto-kernels 9.2.0-beta.1)
+#                     pypto/simpler 9.0.0, pto-kernels 9.2.1)
 #   CANN_SOC          base image silicon: 910b (a2a3) or 950 (A5)  (pypto/simpler)
 #   BUILD_TARGETS     runtime build.targets list                   (pypto/simpler)
 #   INSTALL_PREFIX    install root, default /opt                (both images)

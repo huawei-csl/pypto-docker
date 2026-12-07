@@ -148,8 +148,13 @@ If only `runtime/` (simpler submodule) changed:
 
 ```bash
 cd /opt/pypto/runtime
-pip install --no-build-isolation .
+pip install --no-build-isolation \
+  --config-settings "build.targets=build_package_a2a3;build_package_sim" .
 ```
+
+Pass the targets explicitly (as the image build does): without them simpler builds its
+default list, which includes the A5 onboard runtime and fails on CANN 9.0 ("A5 onboard build
+requires CANN HCCL channel-config APIs"). On an A5 image use `build.targets=build_package_a5`.
 
 PyPTO’s distributed tests import `simpler.task_interface`; rebuild simpler **before**
 re-running dist ST if runtime APIs changed.
@@ -161,6 +166,6 @@ re-running dist ST if runtime APIs changed.
 | Topic | Location |
 |-------|----------|
 | Image build order | [dockerfile_skills/SKILL.md](../dockerfile_skills/SKILL.md) |
-| Vec tile alignment / dist ST | [debugging_skills/SKILL.md](../../pypto-tooling/debugging_skills/SKILL.md) |
-| 910B runbook | [bz910b-reproduce.md](../../pypto-tooling/bz910b-reproduce.md) |
+| Vec tile alignment / dist ST | [debugging_skills/SKILL.md](https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md) |
+| 910B runbook | [bz910b-reproduce.md](https://github.com/georgebisbas/pypto-tooling/blob/main/bz910b-reproduce.md) |
 | PyPTO upstream testing | `pypto/.claude/skills/testing/SKILL.md` |

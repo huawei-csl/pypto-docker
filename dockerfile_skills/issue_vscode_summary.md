@@ -141,4 +141,4 @@ This keeps HCCL working in interactive shells without poisoning VS Code's server
 
 ---
 
-**Result:** VS Code attaches in <5 seconds. HCCL tests still work (set `LD_PRELOAD` in the shell first). Both fixes and their rationale are documented in `../../pypto-tooling/debugging_skills/SKILL.md` (VS Code attach hang section) and `SKILL.md` (CANN environment + HCCL requirements sections).
+**Result:** VS Code attaches in <5 seconds. HCCL tests still work (set `LD_PRELOAD` in the shell first). Both fixes and their rationale are documented in `https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md` (VS Code attach hang section) and `SKILL.md` (CANN environment + HCCL requirements sections).

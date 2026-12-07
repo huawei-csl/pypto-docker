@@ -4,7 +4,7 @@
 # so `docker run` drops you into a ready-to-hack checkout. Dockerfile defaults
 # are generic (no identity baked in unless you set these) so the repo stays
 # safe for anyone to build. For a one-time, no-typing setup see "Personal Dev
-# Setup" in ../README.md and ../../pypto-tooling/personal_setup.md.
+# Setup" in ../README.md and https://github.com/georgebisbas/pypto-tooling/blob/main/personal_setup.md
 # Run on the NPU host, after the base images exist (see build-npu-images.sh).
 #
 # Usage:
@@ -21,6 +21,13 @@
 #   SIMPLER_FORK_REMOTE_URL  fork remote URL for the simpler image  (default: none — no fork configured)
 #   PYPTO_BASE_IMAGE       base image tag for pypto, default pypto3-hw-native-sys:cann9
 #   SIMPLER_BASE_IMAGE     base image tag for simpler, default simpler-cann9
+#   BUILD_TARGETS          simpler build.targets for the simpler dev layer (default
+#                          build_package_a2a3;build_package_sim; set build_package_a5
+#                          with SIMPLER_BASE_IMAGE=simpler-a5 for an A5 dev image;
+#                          the output tag is still simpler-dev:cann9)
+#   INSTALL_CLAUDE         1 (default) bakes the Claude Code CLI in; 0 skips it (its
+#                          download is the slowest step of these builds)
+#   CLAUDE_VERSION         Claude Code CLI version/channel (default: stable)
 #
 # Images:
 #   pypto3-dev:cann9   <- Dockerfile.hw-native-sys.dev.cann9.0  (FROM ${PYPTO_BASE_IMAGE})
@@ -92,13 +99,18 @@ build_image() {
 
 FAILED=0
 
+# Shared by both dev layers.
+common_args=()
+[[ -n "${INSTALL_CLAUDE:-}" ]] && common_args+=(--build-arg "INSTALL_CLAUDE=${INSTALL_CLAUDE}")
+[[ -n "${CLAUDE_VERSION:-}" ]] && common_args+=(--build-arg "CLAUDE_VERSION=${CLAUDE_VERSION}")
+
 if [[ "${TARGET}" == "pypto" || "${TARGET}" == "all" ]]; then
   args=()
   [[ -n "${GIT_USER_NAME:-}" ]] && args+=(--build-arg "GIT_USER_NAME=${GIT_USER_NAME}")
   [[ -n "${GIT_USER_EMAIL:-}" ]] && args+=(--build-arg "GIT_USER_EMAIL=${GIT_USER_EMAIL}")
   [[ -n "${PYPTO_FORK_REMOTE_NAME:-}" ]] && args+=(--build-arg "FORK_REMOTE_NAME=${PYPTO_FORK_REMOTE_NAME}")
   [[ -n "${PYPTO_FORK_REMOTE_URL:-}" ]] && args+=(--build-arg "FORK_REMOTE_URL=${PYPTO_FORK_REMOTE_URL}")
-  build_image "pypto" "Dockerfile.hw-native-sys.dev.cann9.0" "pypto3-dev:cann9" "${PYPTO_BASE_IMAGE:-pypto3-hw-native-sys:cann9}" "${args[@]}" || FAILED=1
+  build_image "pypto" "Dockerfile.hw-native-sys.dev.cann9.0" "pypto3-dev:cann9" "${PYPTO_BASE_IMAGE:-pypto3-hw-native-sys:cann9}" "${args[@]}" ${common_args[@]+"${common_args[@]}"} || FAILED=1
   echo
 fi
 
@@ -108,7 +120,8 @@ if [[ "${TARGET}" == "simpler" || "${TARGET}" == "all" ]]; then
   [[ -n "${GIT_USER_EMAIL:-}" ]] && args+=(--build-arg "GIT_USER_EMAIL=${GIT_USER_EMAIL}")
   [[ -n "${SIMPLER_FORK_REMOTE_NAME:-}" ]] && args+=(--build-arg "FORK_REMOTE_NAME=${SIMPLER_FORK_REMOTE_NAME}")
   [[ -n "${SIMPLER_FORK_REMOTE_URL:-}" ]] && args+=(--build-arg "FORK_REMOTE_URL=${SIMPLER_FORK_REMOTE_URL}")
-  build_image "simpler" "Dockerfile.simpler.dev.cann9.0" "simpler-dev:cann9" "${SIMPLER_BASE_IMAGE:-simpler-cann9}" "${args[@]}" || FAILED=1
+  [[ -n "${BUILD_TARGETS:-}" ]] && args+=(--build-arg "BUILD_TARGETS=${BUILD_TARGETS}")
+  build_image "simpler" "Dockerfile.simpler.dev.cann9.0" "simpler-dev:cann9" "${SIMPLER_BASE_IMAGE:-simpler-cann9}" "${args[@]}" ${common_args[@]+"${common_args[@]}"} || FAILED=1
   echo
 fi
 

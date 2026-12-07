@@ -82,7 +82,7 @@
 #   docker run --rm -it --privileged --ipc=host --pid=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /dev:/dev pypto3-hw-native-sys:cann9
 #
 #   --pid=host is required: Ascend IPC validates host PIDs, not container PIDs.
-#   See ../pypto-tooling/debugging_skills/SKILL.md → "Docker runtime: HCCL".
+#   See https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md → "Docker runtime: HCCL".
 # COMMANDS INSIDE CONTAINER — mirrors pypto .github/workflows/ci.yml job order.
 #   INSTALL_PREFIX=/opt, CANN_VERSION=9.0.0. CANN env is sourced from bash.bashrc.
 #   Device lists are inlined below (change 0,1,2,3 / 0 to match your host).
@@ -150,7 +150,7 @@
 #
 #   # --- simpler runtime (submodule; extra docker workflows — not pypto ci.yml jobs) ---
 #   cd /opt/pypto/runtime
-#   pip install --no-build-isolation .   # after editing runtime sources
+#   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .   # after editing runtime sources (targets as at build)
 #   pytest tests/ut -m "not requires_hardware" -v --clone-protocol https
 #   pytest tests -m requires_hardware --platform a2a3 --device 0,1,2,3 -v --ignore=tests/ut/py/test_worker/test_dynamic_alloc_hw.py --ignore=tests/ut/py/test_worker/test_platform_comm.py
 #   pytest tests/st/a2a3/ -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --clone-protocol https --require-pto-isa
@@ -392,10 +392,10 @@ ENV LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:${CANN_HOME}/arch-linu
 
 # Preload libhccl.so so host_runtime.so's WEAK HCCL symbols resolve at load time.
 # Without this, HcclGetRootInfo et al. → NULL → SIGSEGV on comm_init.
-# See ../pypto-tooling/debugging_skills/SKILL.md → "Docker runtime: HCCL".
+# See https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md → "Docker runtime: HCCL".
 #
 # run-side: the container MUST be started with --pid=host for HCCL.
-# See ../pypto-tooling/debugging_skills/SKILL.md → "Docker runtime: HCCL".
+# See https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md → "Docker runtime: HCCL".
 RUN test -f "${CANN_HOME}/arch-linux/lib64/libhccl.so" \
     || (echo "ERROR: libhccl.so missing at ${CANN_HOME}/arch-linux/lib64/libhccl.so" \
         && ls -la "${CANN_HOME}/arch-linux/lib64/" | grep -i hccl \

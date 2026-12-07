@@ -38,7 +38,7 @@ Task starts
 ├─ User says "update this Dockerfile"?  → "When to update" per-Dockerfile checklist
 ├─ Creating a NEW Dockerfile?  → "Dockerfile inventory" + "Build-time patterns"
 ├─ Existing Dockerfile won't BUILD? → "Common failures" symptom table
-├─ Container RUNS but tests FAIL? → ../../pypto-tooling/debugging_skills/SKILL.md first, then return
+├─ Container RUNS but tests FAIL? → https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md first, then return
 ├─ Need to understand a PATTERN? → Jump to named h3 below
 └─ Debugging interactively?        → "Interactive debugging" checklist
 ```
@@ -111,6 +111,8 @@ Each Dockerfile pins specific external versions. When asked to update one, run t
 **PTOAS versions are not monotonic.** `versions.env` can move *backwards*: pypto bumped to v0.50 (#2076) then reverted to v0.48 (#2138) because that ptoas build was buggy. Always take the version from `versions.env` at the pypto commit you pin — never carry forward a higher number just because you set it last time, and never bump ahead of `versions.env` even when newer PTOAS releases exist.
 
 **PTOAS is a cp310 wheel, not the old tarball.** Since PR #2291 (v0.57), the `PTOAS_SHA256_{AARCH64,X86_64}` in `versions.env` are the digests of the **CPython 3.10 manylinux wheel** (`ptoas-<ver>-cp310-cp310-manylinux_2_34_<arch>.whl`), *not* the `ptoas-bin-aarch64.tar.gz` tarball. The wheel has a `cp310` ABI tag, so it cannot be `pip install`ed by the CANN base image's Python 3.12. Install it into a dedicated `python3.10` venv (`python3.10` + `python3.10-venv` are in Ubuntu 22.04's standard repos — jammy's native Python *is* 3.10, so no deadsnakes PPA is needed):
+
+Pattern (example values from v0.57; the live pin is `ARG PTOAS_VERSION` in the Dockerfiles, currently v0.79):
 
 ```dockerfile
 ARG PTOAS_VERSION=v0.57
@@ -439,7 +441,7 @@ in the shell before `task-submit` — see "Shared queue hosts" above.
 export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so
 ```
 
-→ See `../../pypto-tooling/debugging_skills/SKILL.md` → "`LD_PRELOAD=libhccl.so`" and "VS Code attach hang" for details.
+→ See `https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md` → "`LD_PRELOAD=libhccl.so`" and "VS Code attach hang" for details.
 
 ### CANN environment
 
@@ -477,7 +479,7 @@ Error message contains...
 ├─ "ChipBufferSpec"                → Stale simpler submodule
 ├─ "aclInit failed" / "aclrtSetDevice" → Missing --privileged or -v /dev:/dev
 ├─ "HcclGetRootInfo" / timeout 120s → HCCL network issue
-├─ "507899" / "comm_alloc_windows"  → CANN/driver mismatch → ../../pypto-tooling/debugging_skills
+├─ "507899" / "comm_alloc_windows"  → CANN/driver mismatch → https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills
 ├─ "COPY ... path not found"        → Using COPY in stdin build → use git clone
 ├─ "fatal error: 'tensor.h'"        → Wrong SIMPLER_ROOT
 ├─ "PTOAS SHA256 mismatch"          → CI bumped version → update ARGs
@@ -500,7 +502,7 @@ Error message contains...
 | `ImportError: ChipBufferSpec` | Stale simpler submodule pin | `git -C runtime fetch origin main && git -C runtime checkout origin/main` |
 | `aclInit` / `aclrtSetDevice` failed | Missing docker run flags | Add `--privileged -v /dev:/dev` |
 | `HcclGetRootInfo` hangs (120s) | Wrong NIC / HCCL network | Try different device, check `HCCL_SOCKET_IFNAME` |
-| `comm_alloc_windows` + **507899** | CANN 9.0 + driver < 26.0.rc1 | → ../../pypto-tooling/debugging_skills → "NPU error code reference" |
+| `comm_alloc_windows` + **507899** | CANN 9.0 + driver < 26.0.rc1 | → https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills → "NPU error code reference" |
 | segfault in `comm_init` + fork warning | ACL/HCCL loaded + multi-threaded fork | Use spawn/forkserver, avoid busy device 0 |
 | `COPY` fails: "path not found" | Stdin build has no build context | Use `git clone` instead of `COPY` |
 | `fatal error: 'tensor.h'` | Wrong `SIMPLER_ROOT` | Set to simpler source tree (`/opt/pypto/runtime`) |
@@ -513,7 +515,7 @@ Error message contains...
 | `libhccl.so missing at ${CANN_HOME}/aarch64-linux/lib64` on an x86_64 host | Hardcoded arch directory. CANN lays its libs under `$(uname -m)-linux` | Use the `${CANN_HOME}/arch-linux` symlink the images create |
 | `HCCL reduce: Unsupported data type at::kDouble` (ERR02007) | fp64 `dist.reduce` unsupported on HCCL (works on gloo) | Reduce in `float32`; use only HCCL dtypes (int32/fp16/fp32/bf16) → `issue_pytorch_hccl_tests.md` |
 
-For device health issues (dead NPUs, 507033): run `diagnose_npu.py` inside the container, or see `../../pypto-tooling/debugging_skills/SKILL.md`.
+For device health issues (dead NPUs, 507033): run `diagnose_npu.py` inside the container, or see `https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md`.
 
 ---
 
@@ -551,8 +553,8 @@ npu-smi info
 
 ## See also
 
-- `../../pypto-tooling/debugging_skills/SKILL.md` — NPU error codes, dead device diagnosis, Docker runtime tips, distributed bug recipes
-- `../../pypto-tooling/diagnose_npu.py` — 10-point NPU health check (run inside container)
+- `https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md` — NPU error codes, dead device diagnosis, Docker runtime tips, distributed bug recipes
+- `https://github.com/georgebisbas/pypto-tooling/blob/main/diagnose_npu.py` — 10-point NPU health check (run inside container)
 - `issue_pytorch_hccl_tests.md` — pytorch-hccl-tests benchmark image: editable-install shadow, WORLD_SIZE Makefile shadow, fp64 HCCL reduce crash
 - `issue_0.md` — `comm_alloc_windows` / HCCL IPC driver mismatch
 - `issue_vscode_summary.md` — VS Code attach hang (`set_env.sh` + `LD_PRELOAD`)

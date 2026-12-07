@@ -3,11 +3,13 @@
 Dockerfiles, image build scripts, and runtime guidance for the PyPTO / simpler /
 pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 simulation.
 
-> Split out of the [`pypto-tooling`](../pypto-tooling/) umbrella. Construction knowledge and
-> incident logs live in `dockerfile_skills/`; NPU/docker debugging in
-> `../pypto-tooling/debugging_skills/`; the profiling harness in
-> [`../pypto-profiling`](../pypto-profiling/); the MCP server in
-> [`../mcp-hw-native-sys`](../mcp-hw-native-sys/).
+> Split out of the [`pypto-tooling`](https://github.com/georgebisbas/pypto-tooling) umbrella;
+> now lives at `github.com/huawei-csl/pypto-docker`. Construction knowledge and incident logs
+> live in `dockerfile_skills/`; NPU/docker debugging in pypto-tooling's
+> [`debugging_skills/`](https://github.com/georgebisbas/pypto-tooling/tree/main/debugging_skills);
+> the profiling harness in [`pypto-profiling`](https://github.com/georgebisbas/pypto-profiling);
+> the MCP server in [`mcp-hw-native-sys`](https://github.com/georgebisbas/mcp-hw-native-sys).
+> **Agents: start with [AGENTS.md](AGENTS.md).**
 
 ## Repository Contents
 
@@ -25,7 +27,7 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - [docker-entrypoint-cann.sh](docker-entrypoint-cann.sh): Runtime helper for workspace/runtime symlink handling.
 - [AGENTS.md](AGENTS.md): **Start here if you are an agent** — image catalogue, the rules (queue, shared tags, pins, secrets), and the AGENT SUMMARY block every Dockerfile opens with.
 - [TASK_QUEUE.md](TASK_QUEUE.md): **Working on any NPU host** (all run the queue) — join containers to the NPU card queue (`task-submit`), run tests/distributed jobs under it, pitfalls and troubleshooting.
-- [scripts/](scripts/): Image build scripts (`build-npu-images.sh`, `build-sim-images.sh`, `build-npu-dev-images.sh`, `fetch-pull-mains.sh`, `run-simpler-l3-sim.sh`) plus queue helpers (`attach-taskqueue.sh`, `queue-smoke.sh`).
+- [scripts/](scripts/): Image build scripts (`build-npu-images.sh`, `build-sim-images.sh`, `build-npu-dev-images.sh` + `dev-identity.env.example`, `fetch-pull-mains.sh`, `run-simpler-l3-sim.sh`), the pin checker (`dockerfile-sync-check.sh`), and queue helpers (`attach-taskqueue.sh`, `queue-smoke.sh`).
 
 ## Purpose of Each File
 
@@ -67,6 +69,33 @@ first (the `scripts/build-*.sh` wrappers already do this).
 The `scripts/build-npu-images.sh` wrapper builds the usual set; pass `--a5` for
 the Ascend 950 / URMA variants (see [Runtime Notes (Ascend 950 / A5,
 URMA)](#runtime-notes-ascend-950--a5-urma)).
+
+### Refreshing every image on an NPU host
+
+`build-npu-images.sh all` builds only the three standalone images (pypto, simpler,
+pto-kernels). The layered images need their base first, and the remaining standalone
+one is a plain `docker build`. Full refresh, in dependency order, from a checkout at
+`origin/main`:
+
+```bash
+git pull --ff-only
+# Shared hosts: other users' containers use these tags — keep the old image first.
+for t in pypto3-hw-native-sys:cann9 simpler-cann9 pto-kernels:cann9 \
+         pypto-lib-hw-native-sys:cann9 pytorch-hccl-tests:cann9 pypto3-dev:cann9 simpler-dev:cann9; do
+  docker image inspect "$t" >/dev/null 2>&1 && docker tag "$t" "${t}-prev-$(date +%Y%m%d)"
+done
+./scripts/build-npu-images.sh all                                                  # pypto, simpler, pto-kernels
+docker build -t pypto-lib-hw-native-sys:cann9 - < Dockerfile.pypto-lib.cann9.0      # needs pypto3-hw-native-sys:cann9
+docker build -t pytorch-hccl-tests:cann9 - < Dockerfile.pytorch-hccl-tests.cann9.0
+./scripts/build-npu-dev-images.sh all                                              # needs the pypto + simpler bases
+```
+
+Measured on an atlas host (2026-12-07, warm BuildKit cache): about 9 min each for
+pypto, simpler, pto-kernels and pytorch-hccl-tests, 1–2 min for pypto-lib. The dev
+layers are dominated by the Claude Code CLI download (15 min on a slow link; set
+`INSTALL_CLAUDE=0` to skip it). Building needs no card and no queue. Check each image
+with the `VERIFY BUILD` line in its Dockerfile's AGENT SUMMARY. Sim images:
+`./scripts/build-sim-images.sh all`, then the pypto-lib sim image (see below).
 
 Build standalone hw-native-sys image (defaults):
 
@@ -214,12 +243,14 @@ Then, after building the base images (see Build Commands above):
 ```
 
 `scripts/dev-identity.env` is sourced automatically by
-`build-npu-dev-images.sh` if present. See `scripts/dev-identity.env.example`
+`build-npu-dev-images.sh` if present. The script also forwards `BUILD_TARGETS`
+(simpler dev layer; set `build_package_a5` with `SIMPLER_BASE_IMAGE=simpler-a5` for A5),
+`INSTALL_CLAUDE=0` (skip the slow Claude Code CLI download) and `CLAUDE_VERSION`. See `scripts/dev-identity.env.example`
 for the full variable list (`GIT_USER_NAME`, `GIT_USER_EMAIL`,
 `PYPTO_FORK_REMOTE_NAME`/`URL`, `SIMPLER_FORK_REMOTE_NAME`/`URL` — the pypto
 and simpler fork settings are independent, since they're usually different
 GitHub forks). A worked example of one maintainer's own values lives in
-`../pypto-tooling/personal_setup.md`.
+`https://github.com/georgebisbas/pypto-tooling/blob/main/personal_setup.md`.
 
 Run the resulting images with the same flags as the base cann9 images (see
 "Runtime Notes (Ascend 910B)" below) — just swap the tag for

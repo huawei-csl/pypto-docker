@@ -2,7 +2,7 @@
 
 *Verified end-to-end on `hng-atlas01` (8×910B2 / a2a3) with
 `pypto3-hw-native-sys:cann9`, 2026-09-25. General CLI reference:
-`../pypto-tooling/task-submit/task-submit.md` and the `taskqueue` repo, `docs/GUIDE.md`.*
+`https://github.com/georgebisbas/pypto-tooling/blob/main/task-submit/task-submit.md` and the `taskqueue` repo, `docs/GUIDE.md`.*
 
 *Deployment status (checked 2026-12-07): the queue is live on **all** NPU hosts —
 `hng-atlas01`, `hng-atlas02`, `hng-atlas03` — each with the queue volume at
