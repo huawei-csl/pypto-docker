@@ -396,7 +396,8 @@ Additional for HCCL / multi-device:
 
 ### Shared queue hosts — `task-submit`
 
-On `hng-atlas01` / `02` / `03` (the queue hosts) every NPU command goes through
+`task-submit` is deployed on **all** NPU hosts (`hng-atlas01` / `02` / `03`, 8 cards each),
+so on any of them every NPU command goes through
 the per-card lock queue, including commands run inside these containers. Container-side changes:
 bind-mount the queue volume (`-v /var/lib/taskqueue:/var/lib/taskqueue`), expose the tools with
 `scripts/attach-taskqueue.sh <container>` (symlinks `task-submit`, `npu-lock`, and

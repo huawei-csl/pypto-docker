@@ -4,17 +4,22 @@
 `pypto3-hw-native-sys:cann9`, 2026-09-25. General CLI reference:
 `../pypto-tooling/task-submit/task-submit.md` and the `taskqueue` repo, `docs/GUIDE.md`.*
 
-**When this applies.** The shared NPU hosts run a per-card lock queue: `task-submit`
+*Deployment status (checked 2026-12-07): the queue is live on **all** NPU hosts —
+`hng-atlas01`, `hng-atlas02`, `hng-atlas03` — each with the queue volume at
+`/var/lib/taskqueue`, a running `tq-broker`, and all 8 cards (0–7) open to users.*
+
+**When this applies.** Every NPU host runs a per-card lock queue: `task-submit`
 takes an exclusive lock on granted card(s), pins them via `ASCEND_RT_VISIBLE_DEVICES`
 (re-indexed to `0` for your job) and only then runs your command. **Every NPU command
-on a queue host — including tests run inside these containers — must go through it.**
+on any NPU host — including tests run inside these containers — must go through it.**
+There is no unqueued NPU host any more.
 
-| Where | Queue? |
-|---|---|
-| `hng-atlas01` | ✅ mandatory |
-| `hng-atlas02` | ✅ mandatory |
-| `hng-atlas03` | ✅ mandatory |
-| Any host, `:sim` images | ❌ none — simulation needs no card |
+| Where | Queue? | Cards |
+|---|---|---|
+| `hng-atlas01` | ✅ mandatory | 8 (0–7) |
+| `hng-atlas02` | ✅ mandatory | 8 (0–7) |
+| `hng-atlas03` | ✅ mandatory | 8 (0–7) |
+| Any host, `:sim` images | ❌ none — simulation needs no card | — |
 
 ---
 
@@ -137,7 +142,8 @@ Expected output (shape):
 > recreate the container (keeping its flags/mounts). Nothing else needs `docker exec` at
 > runtime: the client runs in place, as the caller.
 
-If this host's queue volume is **not** at `/var/lib/taskqueue` (ask the admin, or discover it:
+All three NPU hosts use the default `/var/lib/taskqueue`. If a host's queue volume is ever
+**not** there (ask the admin, or discover it:
 `docker inspect <already-joined-container> --format '{{range .Mounts}}{{.Source}}->{{.Destination}} {{end}}'`
 — the mount containing `bin/task-submit`, `pending/`, `locks/` is the volume), use that path
 in the `-v` above **and** as the second argument: `scripts/attach-taskqueue.sh <container> <volume>`.
@@ -235,8 +241,9 @@ task-submit --device auto --device-num 4 --max-time 3600 --timeout 0 \
 ## 6. One-shot runs from the host (no long-lived container) (verified)
 
 You can also keep the container ephemeral and run the whole thing from the host — useful
-for CI-style invocations. The host needs the client (`export PATH="$PATH:/var/lib/taskqueue/bin"`,
-`export TASKQUEUE_CONF=/var/lib/taskqueue/taskqueue.conf`), then:
+for CI-style invocations. The host needs the client on `PATH` (check with `command -v task-submit`). If it is missing,
+export it first (`export PATH="$PATH:/var/lib/taskqueue/bin"`,
+`export TASKQUEUE_CONF=/var/lib/taskqueue/taskqueue.conf`). Then:
 
 ```bash
 task-submit --device auto --max-time 600 --timeout 0 --run 'docker run --rm \

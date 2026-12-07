@@ -23,7 +23,7 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Thin layer on `pypto3-hw-native-sys:cann9` with a baked `pypto-lib` checkout for onboard NPU model runs.
 - [Dockerfile.pto-kernels.cann9.0](Dockerfile.pto-kernels.cann9.0): Standalone pto-kernels image (CANN 9.2.1 base; clones `huawei-csl/pto-kernels`) — CA-model simulation, kernel/wheel builds, and real-NPU pytest runs.
 - [docker-entrypoint-cann.sh](docker-entrypoint-cann.sh): Runtime helper for workspace/runtime symlink handling.
-- [TASK_QUEUE.md](TASK_QUEUE.md): **Working on a shared queue host** — join containers to the NPU card queue (`task-submit`), run tests/distributed jobs under it, pitfalls and troubleshooting.
+- [TASK_QUEUE.md](TASK_QUEUE.md): **Working on any NPU host** (all run the queue) — join containers to the NPU card queue (`task-submit`), run tests/distributed jobs under it, pitfalls and troubleshooting.
 - [scripts/](scripts/): Image build scripts (`build-npu-images.sh`, `build-sim-images.sh`, `build-npu-dev-images.sh`, `fetch-pull-mains.sh`, `run-simpler-l3-sim.sh`) plus queue helpers (`attach-taskqueue.sh`, `queue-smoke.sh`).
 
 ## Purpose of Each File
@@ -38,7 +38,7 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Build a pypto-lib NPU image (extends `pypto3-hw-native-sys:cann9`) for onboard model runs on Ascend 910B.
 - [Dockerfile.pto-kernels.cann9.0](Dockerfile.pto-kernels.cann9.0): Build a pto-kernels image from the official CANN base (9.2.1, as its `.gitlab-ci.yml` uses). pto-kernels' simulator is the CANN CA model (`msprof`/`cannsim`/`linked`), so one image serves both NPU-free simulation and onboard runs; the compiled `pto_kernels` wheel is pre-installed, and the tests' kernels are traced under `msprof op simulator`. The `tests/` suite still requires either that simulator wrapper or a real NPU — a plain `python3 -m pytest` has no device (its conftest binds `torch.npu` at import).
 - [docker-entrypoint-cann.sh](docker-entrypoint-cann.sh): Runtime helper script that normalizes runtime layout (workspace/runtime symlink behavior) before launching the container command.
-- [TASK_QUEUE.md](TASK_QUEUE.md): Verified instructions for running these containers on the shared NPU hosts (`task-submit` queue): what to change vs. the recipes above, queue-joined container setup, test/distributed commands, one-shot host runs, and pitfalls (incl. the libhccl preload trap).
+- [TASK_QUEUE.md](TASK_QUEUE.md): Verified instructions for running these containers on the NPU hosts (all of them run the `task-submit` queue): what to change vs. the recipes above, queue-joined container setup, test/distributed commands, one-shot host runs, and pitfalls (incl. the libhccl preload trap).
 
 ## Recommended Image: `Dockerfile.hw-native-sys.cann9.0`
 
@@ -49,9 +49,9 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - Repositories (`pypto`, `pto-isa`) are cloned during build.
 - Key behavior is controlled via build args (`CANN_VERSION`, `INSTALL_PREFIX`, `PYPTO_COMMIT`, `PTO_ISA_COMMIT`).
 
-> **On a shared queue host (`hng-atlas01` / `02` / `03`)?** Read [TASK_QUEUE.md](TASK_QUEUE.md)
-> first — every card-touching command, including tests inside these containers, must go
-> through `task-submit`.
+> **Running on real NPUs?** Every NPU host (`hng-atlas01` / `02` / `03`) runs the card queue.
+> Read [TASK_QUEUE.md](TASK_QUEUE.md) first — every card-touching command, including tests
+> inside these containers, must go through `task-submit`.
 
 ## Build Requirements
 
@@ -222,7 +222,7 @@ GitHub forks). A worked example of one maintainer's own values lives in
 
 Run the resulting images with the same flags as the base cann9 images (see
 "Runtime Notes (Ascend 910B)" below) — just swap the tag for
-`pypto3-dev:cann9` / `simpler-dev:cann9`. On the shared queue hosts, also apply the
+`pypto3-dev:cann9` / `simpler-dev:cann9`. On the NPU hosts (all queue-managed), also apply the
 "Shared queue hosts" section (queue volume mount + `scripts/attach-taskqueue.sh`) — dev
 images join the queue exactly like the base images.
 
@@ -501,8 +501,10 @@ Do not mount /usr/local/Ascend from host, because it can shadow the image's bake
 
 ### Shared queue hosts (`hng-atlas01` / `02` / `03`) — run everything through `task-submit`
 
-These hosts share their NPU cards across users through a per-card lock queue: `task-submit`
-grants a card, locks it, and only then runs your command. **Every command that touches a card —
+`task-submit` is deployed on **all** NPU hosts (each with all 8 cards in the queue), so this
+section applies wherever you run on real cards. These hosts share their NPU cards across
+users through a per-card lock queue: `task-submit` grants a card, locks it, and only then
+runs your command. **Every command that touches a card —
 including tests run inside these containers — must go through the queue.** Relative to the
 recipes above you add exactly three things:
 

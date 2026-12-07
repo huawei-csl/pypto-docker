@@ -1,5 +1,12 @@
 # Task-queue admin note — `hng-atlas02`
 
+> **Status (checked 2026-12-07):** Action 1 is **done** — `available_devices` is now
+> `0,1,2,3,4,5,6,7`, so all 8 cards are open (the same holds on `hng-atlas01` and
+> `hng-atlas03`, which now run the queue too). Action 2 is **still open**, and not just
+> here: `device_health` is empty on all three hosts. The probe logs `npu-smi unavailable`
+> on `hng-atlas02` and `healthy: none` on `hng-atlas01` / `hng-atlas03`. The rest of this
+> note is kept as written on 2026-09-28.
+
 *Verified against the live queue on 2026-09-28. Companion to [TASK_QUEUE.md](TASK_QUEUE.md),
 which covers normal queue usage; this note is for the admin and covers two host-specific
 actions: **(1) opening all 8 cards to users** and **(2) fixing the broker's health probe**.*
