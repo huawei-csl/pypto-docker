@@ -1,6 +1,6 @@
 # Running pypto-docker containers under the NPU task queue (`task-submit`)
 
-*Verified end-to-end on `192.168.150.11` (`hng-atlas01`, 8×910B2 / a2a3) with
+*Verified end-to-end on `hng-atlas01` (8×910B2 / a2a3) with
 `pypto3-hw-native-sys:cann9`, 2026-09-25. General CLI reference:
 `../pypto-tooling/task-submit/task-submit.md` and the `taskqueue` repo, `docs/GUIDE.md`.*
 
@@ -11,9 +11,9 @@ on a queue host — including tests run inside these containers — must go thro
 
 | Where | Queue? |
 |---|---|
-| `192.168.150.11` (`hng-atlas01`) | ✅ mandatory |
-| `192.168.150.12` (`hng-atlas02`) | ✅ mandatory |
-| `192.168.150.13` | ✅ mandatory |
+| `hng-atlas01` | ✅ mandatory |
+| `hng-atlas02` | ✅ mandatory |
+| `hng-atlas03` | ✅ mandatory |
 | Any host, `:sim` images | ❌ none — simulation needs no card |
 
 ---

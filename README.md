@@ -49,7 +49,7 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - Repositories (`pypto`, `pto-isa`) are cloned during build.
 - Key behavior is controlled via build args (`CANN_VERSION`, `INSTALL_PREFIX`, `PYPTO_COMMIT`, `PTO_ISA_COMMIT`).
 
-> **On a shared queue host (`192.168.150.11` / `.12` / `.13`)?** Read [TASK_QUEUE.md](TASK_QUEUE.md)
+> **On a shared queue host (`hng-atlas01` / `02` / `03`)?** Read [TASK_QUEUE.md](TASK_QUEUE.md)
 > first — every card-touching command, including tests inside these containers, must go
 > through `task-submit`.
 
@@ -499,7 +499,7 @@ Mount only the host driver path at runtime:
 
 Do not mount /usr/local/Ascend from host, because it can shadow the image's baked CANN version.
 
-### Shared queue hosts (`192.168.150.11` / `.12` / `.13`) — run everything through `task-submit`
+### Shared queue hosts (`hng-atlas01` / `02` / `03`) — run everything through `task-submit`
 
 These hosts share their NPU cards across users through a per-card lock queue: `task-submit`
 grants a card, locks it, and only then runs your command. **Every command that touches a card —

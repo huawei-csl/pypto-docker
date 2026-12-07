@@ -1,4 +1,4 @@
-# Task-queue admin note — `hng-atlas02` (192.168.150.12)
+# Task-queue admin note — `hng-atlas02`
 
 *Verified against the live queue on 2026-09-28. Companion to [TASK_QUEUE.md](TASK_QUEUE.md),
 which covers normal queue usage; this note is for the admin and covers two host-specific
