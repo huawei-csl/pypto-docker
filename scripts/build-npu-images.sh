@@ -28,6 +28,11 @@
 #   PYPTO_COMMIT      pin pypto commit                           (pypto image only)
 #   PTO_ISA_COMMIT    pin pto-isa commit                          (both images)
 #   PTOAS_VERSION     pin PTOAS release                          (pypto image only)
+#                     set the two digests below with it: the wheel is
+#                     checksum-verified, so a version on its own always fails
+#   PTOAS_SHA256_X86_64   sha256 of the x86_64 wheel for PTOAS_VERSION
+#   PTOAS_SHA256_AARCH64  sha256 of the aarch64 wheel for PTOAS_VERSION
+#                     (pypto's toolchain/versions.env carries all three)
 #   SIMPLER_COMMIT    pin simpler commit                          (simpler image only)
 #   PTO_KERNELS_COMMIT pin pto-kernels commit                     (pto-kernels image only)
 #
@@ -138,6 +143,14 @@ if [[ "${TARGET}" == "pypto" || "${TARGET}" == "all" ]]; then
   [[ -n "${PYPTO_COMMIT:-}" ]] && args+=(--build-arg "PYPTO_COMMIT=${PYPTO_COMMIT}")
   [[ -n "${PTO_ISA_COMMIT:-}" ]] && args+=(--build-arg "PTO_ISA_COMMIT=${PTO_ISA_COMMIT}")
   [[ -n "${PTOAS_VERSION:-}" ]] && args+=(--build-arg "PTOAS_VERSION=${PTOAS_VERSION}")
+  # The wheel is checksum-verified against the Dockerfile's ARG defaults, which
+  # belong to the default PTOAS_VERSION. Overriding only the version therefore
+  # downloads the new wheel and checks it against the old hash, and the build
+  # fails in `sha256sum -c` with no hint that the two are coupled. Forward the
+  # digests alongside the version; pypto's toolchain/versions.env carries the
+  # matching PTOAS_VERSION / PTOAS_SHA256_X86_64 / PTOAS_SHA256_AARCH64 triple.
+  [[ -n "${PTOAS_SHA256_X86_64:-}" ]] && args+=(--build-arg "PTOAS_SHA256_X86_64=${PTOAS_SHA256_X86_64}")
+  [[ -n "${PTOAS_SHA256_AARCH64:-}" ]] && args+=(--build-arg "PTOAS_SHA256_AARCH64=${PTOAS_SHA256_AARCH64}")
   [[ -n "${CANN_SOC:-}" ]] && args+=(--build-arg "CANN_SOC=${CANN_SOC}")
   [[ -n "${BUILD_TARGETS:-}" ]] && args+=(--build-arg "BUILD_TARGETS=${BUILD_TARGETS}")
   build_image "pypto" "Dockerfile.hw-native-sys.cann9.0" "${PYPTO_TAG}" "${args[@]}" || FAILED=1
