@@ -118,8 +118,8 @@ Build standalone hw-native-sys image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg PYPTO_COMMIT=91216cdb62fdbccd3ec29eace2fb28a14d3a51c2 \
-  --build-arg PTO_ISA_COMMIT=01439aa71c1affc1751d60efa55324978bcfc533 \
+  --build-arg PYPTO_COMMIT=cefa6160ec31343409d8ba3e3fb7da1fe4a3f297 \
+  --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
   -t pypto3-hw-native-sys:cann9 \
   - < Dockerfile.hw-native-sys.cann9.0
 ```
@@ -143,8 +143,8 @@ Build standalone simpler image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=f7d6a6d81bec7a12373fa1ee3f8ec01941612399 \
-  --build-arg PTO_ISA_COMMIT=01439aa71c1affc1751d60efa55324978bcfc533 \
+  --build-arg SIMPLER_COMMIT=32174ccb1cfad4800279f82246c47eeab9f776df \
+  --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
   -t simpler-cann9 \
   - < Dockerfile.simpler.cann9.0
 ```
@@ -164,14 +164,14 @@ docker build \
   - < Dockerfile.pytorch-hccl-tests.cann9.0
 ```
 
-> **CI-aligned CANN-image defaults (2026-12-07):** pypto `91216cdb`, PTOAS `v0.79`,
-> pto-isa `01439aa7` (both runtimes), simpler `f7d6a6d8`, pto-kernels `d033539a`
+> **CI-aligned CANN-image defaults (2026-12-09):** pypto `cefa6160`, PTOAS `v0.80`,
+> pto-isa `b226bae3` (both runtimes), simpler `32174ccb`, pto-kernels `d033539a`
 > (CANN 9.2.1); CANN 9.0.0 by default, CANN 9.2.0-beta.1 for the `:cann9.2`
 > images. The pypto can/sim images derive pto-isa from the pinned runtime's
 > `pto_isa.pin`, mirroring the pypto `toolchain` job.
 >
 > The **simulation** images (`*.sim.ubuntu22.04`) use the same validated PyPTO and
-> simpler pins as the CANN images (`91216cdb` / `f7d6a6d8`); their pto-isa pins
+> simpler pins as the CANN images (`cefa6160` / `32174ccb`); their pto-isa pins
 > are auto-derived from those checkouts.
 
 Build standalone local simulation image (no NPU required):
@@ -183,7 +183,7 @@ docker build -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu2
 Build standalone local simulation image (pinned commits):
 
 ```bash
-docker build --build-arg PYPTO_COMMIT=91216cdb62fdbccd3ec29eace2fb28a14d3a51c2 --build-arg PTO_ISA_COMMIT=01439aa71c1affc1751d60efa55324978bcfc533 -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
+docker build --build-arg PYPTO_COMMIT=cefa6160ec31343409d8ba3e3fb7da1fe4a3f297 --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
 ```
 
 Build standalone simpler simulation image (no NPU, no pypto):
@@ -196,8 +196,8 @@ Build standalone simpler simulation image (pinned commits):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=f7d6a6d81bec7a12373fa1ee3f8ec01941612399 \
-  --build-arg PTO_ISA_COMMIT=01439aa71c1affc1751d60efa55324978bcfc533 \
+  --build-arg SIMPLER_COMMIT=32174ccb1cfad4800279f82246c47eeab9f776df \
+  --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
   -t simpler-hw-native-sys:sim \
   -f Dockerfile.simpler.sim.ubuntu22.04 .
 ```
@@ -213,7 +213,7 @@ Build pypto-lib simulation image (custom pypto-lib commit):
 
 ```bash
 docker build \
-  --build-arg PYPTO_LIB_COMMIT=7c6e687873ef9b5a3909d1611d7b19ff2b1936e9 \
+  --build-arg PYPTO_LIB_COMMIT=24e47f89a8fc84b1b931c88216377a86fc49aed1 \
   -t pypto-lib-hw-native-sys:sim \
   -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 ```

@@ -112,7 +112,7 @@ Each Dockerfile pins specific external versions. When asked to update one, run t
 
 **PTOAS is a cp310 wheel, not the old tarball.** Since PR #2291 (v0.57), the `PTOAS_SHA256_{AARCH64,X86_64}` in `versions.env` are the digests of the **CPython 3.10 manylinux wheel** (`ptoas-<ver>-cp310-cp310-manylinux_2_34_<arch>.whl`), *not* the `ptoas-bin-aarch64.tar.gz` tarball. The wheel has a `cp310` ABI tag, so it cannot be `pip install`ed by the CANN base image's Python 3.12. Install it into a dedicated `python3.10` venv (`python3.10` + `python3.10-venv` are in Ubuntu 22.04's standard repos — jammy's native Python *is* 3.10, so no deadsnakes PPA is needed):
 
-Pattern (example values from v0.57; the live pin is `ARG PTOAS_VERSION` in the Dockerfiles, currently v0.79):
+Pattern (example values from v0.57; the live pin is `ARG PTOAS_VERSION` in the Dockerfiles, currently v0.80):
 
 ```dockerfile
 ARG PTOAS_VERSION=v0.57
