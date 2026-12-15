@@ -206,6 +206,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       build-essential cmake ninja-build pkg-config \
       graphviz \
       mpich libmpich-dev \
+      libibverbs-dev \
       ripgrep fd-find nano \
       bash-completion gh && \
     ln -sf "$(command -v fdfind)" /usr/local/bin/fd && \
@@ -349,6 +350,16 @@ RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m)
     "${PTOAS_DIR}/bin/ptoas" --version && \
     rm -f "/tmp/${PTOAS_WHEEL}"
 
+# Fetch the HCCP headers needed by the A2/A3 onboard RDMA path. simpler
+# PR #3467 (2026-12-09) flipped RDMA from opt-in to compile-by-default, so
+# the runtime now fails to configure its a2a3 host target without hccp.h /
+# hccp_common.h in PTO_HCCP_INCLUDE_DIR. CANN does not ship these headers;
+# pypto's CI pulls them from the public hcomm mirror via
+# runtime/tools/ci/prepare_a2a3_rdma.sh, which we mirror here so the image
+# is self-sufficient. The script writes the include dir to
+# runtime/build/ci-rdma/env.sh; we source it inline into the simpler build.
+RUN bash runtime/tools/ci/prepare_a2a3_rdma.sh
+
 # Build simpler runtime extension. Select the same targets pypto's a2a3 CI
 # jobs use (setup-ci-job `runtime-targets`): without an explicit list the
 # runtime builds every platform the host detects, including A5, and an
@@ -358,7 +369,8 @@ RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m)
 # CANN_SOC=950 to get a URMA-capable A5 image.
 ARG BUILD_TARGETS="build_package_a2a3;build_package_sim"
 RUN --mount=type=cache,target=/root/.cache/pip \
-    rm -rf ./runtime/build && \
+    . runtime/build/ci-rdma/env.sh && \
+    rm -rf ./runtime/build/cp312-* ./runtime/build/cache ./runtime/build/lib && \
     pip install --no-build-isolation \
       --config-settings "build.targets=${BUILD_TARGETS}" ./runtime
 
