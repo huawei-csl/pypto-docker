@@ -33,16 +33,19 @@
 #   PTOAS_SHA256_X86_64   sha256 of the x86_64 wheel for PTOAS_VERSION
 #   PTOAS_SHA256_AARCH64  sha256 of the aarch64 wheel for PTOAS_VERSION
 #                     (pypto's toolchain/versions.env carries all three)
+#   RDMA_CORE_REVISION  rdma-core commit for A2/A3 onboard header staging
+#   RDMA_CORE_SHA256    sha256 of the rdma-core tarball for that revision
+#                     (a2a3 images only; must match pypto CI setup-ci-job)
 #   SIMPLER_COMMIT    pin simpler commit                          (simpler image only)
 #   PTO_KERNELS_COMMIT pin pto-kernels commit                     (pto-kernels image only)
 #
 # Images:
-#   pypto3-hw-native-sys:cann9  <- Dockerfile.hw-native-sys.cann9.0
-#   simpler-cann9                <- Dockerfile.simpler.cann9.0
-#   pto-kernels:cann9            <- Dockerfile.pto-kernels.cann9.0  (sim + NPU)
+#   pypto3-hw-native-sys:cann9  <- Dockerfile.hw-native-sys.cann9.0      (a2a3/910B)
+#   simpler-cann9                <- Dockerfile.simpler.cann9.0           (a2a3/910B)
+#   pto-kernels:cann9            <- Dockerfile.pto-kernels.cann9.0       (sim + NPU)
 # With --a5:
-#   pypto3-hw-native-sys:a5     <- Dockerfile.hw-native-sys.cann9.0
-#   simpler-a5                   <- Dockerfile.simpler.cann9.0
+#   pypto3-hw-native-sys:a5     <- Dockerfile.hw-native-sys.a5.cann9.0   (A5/950)
+#   simpler-a5                   <- Dockerfile.simpler.a5.cann9.0        (A5/950)
 
 set -euo pipefail
 
@@ -87,9 +90,13 @@ if [[ "${A5}" -eq 1 ]]; then
   : "${BUILD_TARGETS:=build_package_a5}"
   PYPTO_TAG="pypto3-hw-native-sys:a5"
   SIMPLER_TAG="simpler-a5"
+  PYPTO_DOCKERFILE="Dockerfile.hw-native-sys.a5.cann9.0"
+  SIMPLER_DOCKERFILE="Dockerfile.simpler.a5.cann9.0"
 else
   PYPTO_TAG="pypto3-hw-native-sys:cann9"
   SIMPLER_TAG="simpler-cann9"
+  PYPTO_DOCKERFILE="Dockerfile.hw-native-sys.cann9.0"
+  SIMPLER_DOCKERFILE="Dockerfile.simpler.cann9.0"
 fi
 
 if [[ -t 1 ]]; then
@@ -153,7 +160,9 @@ if [[ "${TARGET}" == "pypto" || "${TARGET}" == "all" ]]; then
   [[ -n "${PTOAS_SHA256_AARCH64:-}" ]] && args+=(--build-arg "PTOAS_SHA256_AARCH64=${PTOAS_SHA256_AARCH64}")
   [[ -n "${CANN_SOC:-}" ]] && args+=(--build-arg "CANN_SOC=${CANN_SOC}")
   [[ -n "${BUILD_TARGETS:-}" ]] && args+=(--build-arg "BUILD_TARGETS=${BUILD_TARGETS}")
-  build_image "pypto" "Dockerfile.hw-native-sys.cann9.0" "${PYPTO_TAG}" "${args[@]}" || FAILED=1
+  [[ "${A5}" -eq 0 && -n "${RDMA_CORE_REVISION:-}" ]] && args+=(--build-arg "RDMA_CORE_REVISION=${RDMA_CORE_REVISION}")
+  [[ "${A5}" -eq 0 && -n "${RDMA_CORE_SHA256:-}" ]] && args+=(--build-arg "RDMA_CORE_SHA256=${RDMA_CORE_SHA256}")
+  build_image "pypto" "${PYPTO_DOCKERFILE}" "${PYPTO_TAG}" "${args[@]}" || FAILED=1
   echo
 fi
 
@@ -165,7 +174,9 @@ if [[ "${TARGET}" == "simpler" || "${TARGET}" == "all" ]]; then
   [[ -n "${PTO_ISA_COMMIT:-}" ]] && args+=(--build-arg "PTO_ISA_COMMIT=${PTO_ISA_COMMIT}")
   [[ -n "${CANN_SOC:-}" ]] && args+=(--build-arg "CANN_SOC=${CANN_SOC}")
   [[ -n "${BUILD_TARGETS:-}" ]] && args+=(--build-arg "BUILD_TARGETS=${BUILD_TARGETS}")
-  build_image "simpler" "Dockerfile.simpler.cann9.0" "${SIMPLER_TAG}" "${args[@]}" || FAILED=1
+  [[ "${A5}" -eq 0 && -n "${RDMA_CORE_REVISION:-}" ]] && args+=(--build-arg "RDMA_CORE_REVISION=${RDMA_CORE_REVISION}")
+  [[ "${A5}" -eq 0 && -n "${RDMA_CORE_SHA256:-}" ]] && args+=(--build-arg "RDMA_CORE_SHA256=${RDMA_CORE_SHA256}")
+  build_image "simpler" "${SIMPLER_DOCKERFILE}" "${SIMPLER_TAG}" "${args[@]}" || FAILED=1
   echo
 fi
 

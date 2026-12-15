@@ -1,0 +1,238 @@
+# syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        simpler-a5   (Ascend 950 / A5, CANN 9.3, URMA)
+#               A2/A3/910B uses Dockerfile.simpler.cann9.0 (tag simpler-cann9)
+# WHAT:         simpler runtime + pto-isa only (no pypto), for real Ascend 950 (a5) runs
+# BASE:         quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12  (default 9.3.0-beta.1, 950)
+# BUILD:        ./scripts/build-npu-images.sh --a5 simpler   (stdin build, no context: see BUILD below)
+# NEEDS NPU:    not to build (needs GitHub only); yes to run hardware UTs / onboard STs
+# PINS:         SIMPLER_COMMIT, PTO_ISA_COMMIT (from simpler's pto_isa.pin);
+#               after a bump run scripts/dockerfile-sync-check.sh
+# VERIFY BUILD: docker run --rm simpler-a5 bash -lc 'python -c "import simpler"'
+#               (no device flags = touches no card, so no queue needed)
+# COST:         ~9 min on an atlas host with a warm BuildKit cache; 14.5 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
+# Standalone simpler image for Ascend 950 (A5 / URMA)
+#
+# No local files required — everything is cloned from GitHub at build time.
+# No build context needed; build from any directory.
+# No pypto dependency — clones and builds only simpler + pto-isa.
+#
+# All paths are driven by build args:
+#   CANN_VERSION    (default: 9.3.0-beta.1) — selects base image tag and all cann-* paths
+#   INSTALL_PREFIX  (default: /opt)         — root for simpler and pto-isa installs
+#   SIMPLER_COMMIT  (default: 126c565d86c06f91279b65dc96a92e0b30f4d15a) — simpler commit to build from; changing it busts cache
+#   PTO_ISA_COMMIT  (default: b226bae3f4908b808f460882563df14c4d11b01f) — pto-isa commit from simpler's pto_isa.pin at the pinned simpler commit
+#   BUILD_TARGETS   (default: build_package_a5)
+#                   runtime targets; A5 RDMA/HNS1825 uses pinned PTO-ISA RDMA
+#                   headers, so no HCCP/libibverbs staging is needed (unlike a2a3)
+#
+# REQUIREMENTS:
+#   - Internet access during build (GitHub)
+#   - Ascend 950 NPUs + host driver at runtime
+#   - CANN 9.3.0-beta.1 or newer on the 950 line: only it ships the A5 AICore
+#     codegen (dav-c310), HcclChannelAcquireWithConfig (URMA provider) and
+#     hcomm's HCOMM_CCU_RES_TYPE_CASC_CNT (A5 CCU registration).
+#
+# SCOPE (this image): real NPU execution on A5 (Ascend 950 / URMA). A2/A3
+#   (Ascend 910B) uses Dockerfile.simpler.cann9.0.
+#
+# BUILD:
+#   docker build -t simpler-a5 - < Dockerfile.simpler.a5.cann9.0
+#
+# BUILD (pinned simpler + pinned pto-isa):
+#   docker build --build-arg SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f -t simpler-a5 - < Dockerfile.simpler.a5.cann9.0
+#
+#
+# OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
+# silently creates a *directory* for a missing file, which breaks the tool
+# that reads it). None are needed for single-device or URMA work; they matter
+# for some driver tooling and HCCL RoCE setups:
+#   -v /usr/local/dcmi:/usr/local/dcmi:ro
+#   -v /etc/hccn.conf:/etc/hccn.conf:ro
+#   -v /etc/ascend_install.info:/etc/ascend_install.info:ro
+#   -v /var/log/npu:/var/log/npu
+# RUN (single-device):
+#   docker run --rm -it --privileged --ipc=host -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /dev:/dev simpler-a5
+#
+# RUN (multi-device, distributed / HCCL — MUST use --pid=host):
+#   docker run --rm -it --privileged --ipc=host --pid=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /dev:/dev simpler-a5
+#
+# NOTE: Do NOT mount /usr/local/Ascend from host.
+#   This image already contains CANN; only /usr/local/Ascend/driver is needed.
+#   HCCL: use --pid=host at docker run; export LD_PRELOAD in shell before HCCL lines below (not image-wide).
+#
+# COMMON COMMANDS INSIDE CONTAINER (copy-paste; defaults: INSTALL_PREFIX=/opt, CANN_VERSION=9.3.0-beta.1):
+#
+#   cd /opt/simpler
+#   python -c "import simpler; print('simpler ok')"
+#   # A5 URMA test (see README A5 section):
+#   .claude/skills/onboard-arch-precheck/check.sh a5      # exit 2 = not A5 silicon
+#   mkdir -p outputs/urma/ascend
+#   export ASCEND_PROCESS_LOG_PATH="$PWD/outputs/urma/ascend"
+#   python -m pytest tests/st/a5/tensormap_and_ringbuffer/urma_multi_jetty --platform a5 --device 0,1 --require-pto-isa --pto-session-timeout 1200 -v -s
+#   # Rebuild with the a5 target, as the image build does (no HCCP/rdma-core env needed):
+#   pip install --no-build-isolation --config-settings=build.targets=build_package_a5 ".[test]"
+
+# This file is the A5 (Ascend 950 / URMA) image: CANN 9.3 on 950 silicon.
+# A2/A3 (910B) images use Dockerfile.simpler.cann9.0.
+ARG CANN_VERSION=9.3.0-beta.1
+ARG CANN_SOC=950
+FROM quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12
+
+ARG CANN_VERSION=9.3.0-beta.1
+ARG CANN_SOC=950
+ARG INSTALL_PREFIX=/opt
+
+ENV CANN_VERSION=${CANN_VERSION} \
+    INSTALL_PREFIX=${INSTALL_PREFIX}
+
+# Derived paths.
+ENV CANN_HOME=/usr/local/Ascend/cann-${CANN_VERSION}
+ENV SIMPLER_DIR=${INSTALL_PREFIX}/simpler \
+    PTO_ISA_DIR=${INSTALL_PREFIX}/pto-isa
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# apt cache/lists are BuildKit cache mounts, not image layers — no rm -rf needed.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+      git curl ca-certificates software-properties-common gnupg \
+      ccache \
+      build-essential cmake ninja-build pkg-config \
+      mpich libmpich-dev \
+      ripgrep nano \
+      bash-completion gh && \
+    add-apt-repository -y ppa:ubuntu-toolchain-r/test && \
+    apt-get update && \
+    (apt-get install -y --no-install-recommends gcc-15 g++-15 || true) && \
+    if ! command -v g++-15 >/dev/null 2>&1; then \
+      echo "WARNING: g++-15 unavailable; aliasing $(g++ -dumpversion) as g++-15"; \
+      ln -sf "$(command -v g++)" /usr/local/bin/g++-15; \
+    fi && \
+    if ! command -v gcc-15 >/dev/null 2>&1; then \
+      echo "WARNING: gcc-15 unavailable; aliasing $(gcc -dumpversion) as gcc-15"; \
+      ln -sf "$(command -v gcc)" /usr/local/bin/gcc-15; \
+    fi
+
+ENV CC=gcc-15 \
+    CXX=g++-15
+
+ARG SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a
+
+# Clone simpler at a pinned commit (blobless clone supports arbitrary SHAs).
+RUN git clone --filter=blob:none https://github.com/hw-native-sys/simpler.git "${SIMPLER_DIR}" && \
+    git -C "${SIMPLER_DIR}" checkout "${SIMPLER_COMMIT}"
+
+WORKDIR ${SIMPLER_DIR}
+
+# PTO_ISA_COMMIT defaults to b226bae3f4908b808f460882563df14c4d11b01f — from simpler's pto_isa.pin at the pinned simpler commit.
+ARG PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f
+
+# Auto-derive PTO_ISA_COMMIT from simpler's pto_isa.pin (the single source of
+# truth; simpler CI reads it via .github/actions/read-pto-isa).
+RUN if [ -z "${PTO_ISA_COMMIT}" ]; then \
+      PTO_ISA_COMMIT=$(tr -d '[:space:]' < pto_isa.pin); \
+      if ! printf '%s' "${PTO_ISA_COMMIT}" | grep -qE '^[0-9a-f]{40}$'; then \
+        echo "ERROR: pto_isa.pin missing or invalid (expected 40-char hex commit)"; exit 1; \
+      fi; \
+      echo "Auto-derived PTO_ISA_COMMIT=${PTO_ISA_COMMIT} from pto_isa.pin"; \
+    fi && \
+    timeout 60 git clone https://github.com/hw-native-sys/pto-isa.git "${PTO_ISA_DIR}" \
+      || { rm -rf "${PTO_ISA_DIR}"; timeout 300 git clone https://gitcode.com/luohuan40/pto-isa.git "${PTO_ISA_DIR}"; } && \
+    git -C "${PTO_ISA_DIR}" checkout "${PTO_ISA_COMMIT}" && \
+    git -C "${PTO_ISA_DIR}" rev-parse --short HEAD
+
+ENV PTO_ISA_ROOT=${PTO_ISA_DIR}
+
+# Python build toolchain. nanobind is capped below 3 and cmake floored at 3.20,
+# mirroring simpler's pyproject [build-system] and CI: nanobind 3.x requires
+# Python >= 3.10 in its nanobind-config.cmake while simpler supports >= 3.9.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --upgrade pip setuptools wheel && \
+    pip install \
+      "scikit-build-core>=0.10.0" \
+      "nanobind>=2.0.0,<3" \
+      "ninja>=1.11.0" \
+      "cmake>=3.20"
+
+# Runtime / test dependencies.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install \
+      "numpy>=2.0" \
+      "pytest>=7.0.0" "pytest-forked>=1.0" "pytest-xdist==3.8.0"
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+# Build and install the simpler C++ extension for A5. A5 RDMA/HNS1825 uses
+# pinned PTO-ISA RDMA headers; no HCCP/libibverbs staging is needed (that is
+# an a2a3 onboard requirement handled in Dockerfile.simpler.cann9.0).
+# `[test]` matches CI (`.[test]`) and provides safetensors/pytest-timeout/etc.
+ARG BUILD_TARGETS="build_package_a5"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    rm -rf ./build && \
+    pip install --no-build-isolation \
+      --config-settings "build.targets=${BUILD_TARGETS}" ".[test]"
+
+# Remove set_env.sh auto-sourcing from ALL system/user startup files.
+# The Ascend base image injects these hooks; they take 10–30s and break VS Code attach.
+# All required env vars are set via ENV below; source manually when needed.
+RUN for f in /etc/profile /etc/bash.bashrc /root/.profile /root/.bashrc /root/.bash_profile; do \
+      [ -f "$f" ] && sed -i '/set_env\.sh/d' "$f" || true; \
+    done && \
+    for f in /etc/profile.d/*.sh; do \
+      [ -f "$f" ] && sed -i '/set_env\.sh/d' "$f" || true; \
+    done
+
+# Unset PTO2_RING_* if the host leaked them in — CI does the same before HCCL pytest.
+RUN echo "unset PTO2_RING_HEAP PTO2_RING_TASK_WINDOW PTO2_RING_DEP_POOL 2>/dev/null || true" >> /etc/bash.bashrc
+
+# CANN lays its runtime libs under an arch-specific dir (x86_64-linux / aarch64-linux).
+# Pin a stable alias so ENV/docs below need no arch branching.
+RUN ln -sfn "${CANN_HOME}/$(uname -m)-linux" "${CANN_HOME}/arch-linux" \
+    && test -d "${CANN_HOME}/arch-linux/lib64"
+
+# HCCL preload helper — a function, not an exported var, so it is a no-op
+# until explicitly called (safe under VS Code's userEnvProbe). See the
+# LD_PRELOAD comment further below for why it isn't exported image-wide.
+RUN echo 'hccl-preload() { export LD_PRELOAD="${CANN_HOME}/arch-linux/lib64/libhccl.so"; echo "LD_PRELOAD set for this shell: $LD_PRELOAD"; }' >> /etc/bash.bashrc
+
+ENV ASCEND_HOME_PATH=${CANN_HOME} \
+    PTO_TILE_LIB_CODE_PATH=${CANN_HOME} \
+    ASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp \
+    MPI_HOME=/usr \
+    SIMPLER_ROOT=${SIMPLER_DIR} \
+    PTO_ISA_ROOT=${PTO_ISA_DIR}
+ENV LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:${CANN_HOME}/arch-linux/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64:${LD_LIBRARY_PATH:-}
+
+# HCCL: host_runtime.so has WEAK HCCL symbols — without libhccl.so loaded,
+# comm_init can SIGSEGV. Do NOT set LD_PRELOAD image-wide (VS Code attach hang).
+# Before HCCL tests/examples, export in your shell:
+#   export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so
+# Run-side: container MUST use --pid=host (see RUN section above).
+RUN test -f "${CANN_HOME}/arch-linux/lib64/libhccl.so" \
+    || (echo "ERROR: libhccl.so missing at ${CANN_HOME}/arch-linux/lib64/libhccl.so" \
+        && ls -la "${CANN_HOME}/arch-linux/lib64/" | grep -i hccl \
+        && exit 1)
+# VS Code's userEnvProbe: if it ever captures LD_PRELOAD and injects it into the server,
+# override per-container via ~/.devcontainer/devcontainer.json: {"userEnvProbe": "none"}
+
+ENV PYTHONPATH=${SIMPLER_DIR}/python:${SIMPLER_DIR}/examples/scripts
+ENV PYTHONPATH=${PYTHONPATH}:${CANN_HOME}/python/site-packages:${CANN_HOME}/opp/built-in/op_impl/ai_core/tbe
+ENV PYTHONPATH=${PYTHONPATH}:/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe
+
+WORKDIR ${SIMPLER_DIR}
+CMD ["bash"]

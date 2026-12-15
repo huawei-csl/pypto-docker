@@ -20,6 +20,7 @@
 # Toolchain truth comes from the freshly cloned pypto at its latest main:
 #   PTOAS       -> pypto/toolchain/versions.env
 #   pto-isa     -> pypto/runtime/pto_isa.pin, simpler/pto_isa.pin
+#   rdma-core   -> pypto/.github/actions/setup-ci-job/action.yml (a2a3 images)
 
 set -euo pipefail
 
@@ -94,6 +95,11 @@ PTO_KERNELS_CANN_UP="$(grep -oP 'quay\.io/ascend/cann:\K[0-9.]+(?:-beta\.[0-9]+)
   "$TMPDIR_CHECK/pto-kernels/.gitlab-ci.yml" | head -1 || true)"
 # simpler's pyproject [build-system] floors cmake (mirrored by its images).
 SIMPLER_CMAKE_UP="$(grep -oP '"cmake>=\K[0-9.]+' "$TMPDIR_CHECK/simpler/pyproject.toml" | head -1 || true)"
+# rdma-core headers staged by pypto CI for a2a3 onboard builds (setup-ci-job).
+RDMA_REVISION_UP="$(grep -oP 'rdma_revision=\K[0-9a-f]{40}' \
+  "$TMPDIR_CHECK/pypto/.github/actions/setup-ci-job/action.yml" 2>/dev/null | head -1 || true)"
+RDMA_SHA256_UP="$(grep -oP 'rdma_sha256=\K[0-9a-f]{64}' \
+  "$TMPDIR_CHECK/pypto/.github/actions/setup-ci-job/action.yml" 2>/dev/null | head -1 || true)"
 
 info "=== Upstream latest ==="
 echo "pypto            ${PYPTO_UP:0:12}"
@@ -106,6 +112,7 @@ echo "pto-isa (pypto)  $PTO_ISA_PYPTO_UP"
 echo "pto-isa (simpler)$PTO_ISA_SIMPLER_UP"
 echo "CANN (pto-kern)  $PTO_KERNELS_CANN_UP"
 echo "cmake (simpler)  >=$SIMPLER_CMAKE_UP"
+echo "rdma-core        ${RDMA_REVISION_UP:0:12} (sha256 ${RDMA_SHA256_UP:0:12})"
 echo
 
 # ---------------------------------------------------------------------------
@@ -126,10 +133,13 @@ check_pin() {
 }
 
 check_pin PYPTO_COMMIT    "$REPO_ROOT/Dockerfile.hw-native-sys.cann9.0"    "$PYPTO_UP"
+check_pin PYPTO_COMMIT    "$REPO_ROOT/Dockerfile.hw-native-sys.a5.cann9.0" "$PYPTO_UP"
 check_pin PYPTO_COMMIT    "$REPO_ROOT/Dockerfile.hw-native-sys.sim.ubuntu22.04" "$PYPTO_UP"
 check_pin SIMPLER_COMMIT  "$REPO_ROOT/Dockerfile.simpler.cann9.0"          "$SIMPLER_UP"
+check_pin SIMPLER_COMMIT  "$REPO_ROOT/Dockerfile.simpler.a5.cann9.0"       "$SIMPLER_UP"
 check_pin SIMPLER_COMMIT  "$REPO_ROOT/Dockerfile.simpler.sim.ubuntu22.04"  "$SIMPLER_UP"
 check_pin PYPTO_LIB_COMMIT "$REPO_ROOT/Dockerfile.pypto-lib.cann9.0"       "$PYPTO_LIB_UP"
+check_pin PYPTO_LIB_COMMIT "$REPO_ROOT/Dockerfile.pypto-lib.a5.cann9.0"    "$PYPTO_LIB_UP"
 check_pin PYPTO_LIB_COMMIT "$REPO_ROOT/Dockerfile.pypto-lib.sim.ubuntu22.04" "$PYPTO_LIB_UP"
 check_pin PT_HCCL_COMMIT  "$REPO_ROOT/Dockerfile.pytorch-hccl-tests.cann9.0" "$PT_HCCL_UP"
 check_pin PTO_KERNELS_COMMIT "$REPO_ROOT/Dockerfile.pto-kernels.cann9.0"   "$PTO_KERNELS_UP"
@@ -156,7 +166,7 @@ check_ptoa() {
   fi
 }
 
-for f in Dockerfile.hw-native-sys.cann9.0; do
+for f in Dockerfile.hw-native-sys.cann9.0 Dockerfile.hw-native-sys.a5.cann9.0; do
   check_ptoa PTOAS_VERSION "$REPO_ROOT/$f" "$PTOAS_VERSION_UP"
   # aarch64/x86_64 digests are pinned separately; the RUN selects by uname -m.
   check_ptoa PTOAS_SHA256_AARCH64 "$REPO_ROOT/$f" "$PTOAS_AARCH64_UP"
@@ -189,7 +199,7 @@ fi
 
 # aarch64 images must install the cp310 wheel (not the deprecated cp311 tarball,
 # whose SHA is NOT tracked in versions.env). Catch any regression to the tarball.
-for f in Dockerfile.hw-native-sys.cann9.0; do
+for f in Dockerfile.hw-native-sys.cann9.0 Dockerfile.hw-native-sys.a5.cann9.0; do
   if grep -q 'ptoas-bin-aarch64.tar.gz' "$REPO_ROOT/$f"; then
     err "  DRIFT $f still references the deprecated ptoas-bin-aarch64.tar.gz (use the cp310 wheel)"
     DRIFT=1
@@ -210,6 +220,7 @@ done
 # pypto's runtime/pto_isa.pin at build time (PTO_ISA_COMMIT empty) -> SKIP.
 # ---------------------------------------------------------------------------
 check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.cann9.0" "$PTO_ISA_SIMPLER_UP"
+check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.a5.cann9.0" "$PTO_ISA_SIMPLER_UP"
 check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.sim.ubuntu22.04" "$PTO_ISA_SIMPLER_UP"
 
 # hw-native-sys / hw-native-sys.sim auto-derive pto-isa from the cloned repo at
@@ -224,7 +235,7 @@ check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.sim.ubuntu22.04" "$PTO_I
 # compare fails). Mirroring both keeps these images on the exact set CI tests.
 # ---------------------------------------------------------------------------
 CONSTRAINTS_UP="$TMPDIR_CHECK/pypto/build-constraints.txt"
-PY_IMAGES=(Dockerfile.hw-native-sys.cann9.0 Dockerfile.hw-native-sys.sim.ubuntu22.04)
+PY_IMAGES=(Dockerfile.hw-native-sys.cann9.0 Dockerfile.hw-native-sys.a5.cann9.0 Dockerfile.hw-native-sys.sim.ubuntu22.04)
 if [[ -f "$CONSTRAINTS_UP" ]]; then
   # Check EVERY pinned input in build-constraints.txt — not just the build
   # toolchain: CI also pins pytest/pytest-forked there (the --forked pair).
@@ -267,7 +278,7 @@ fi
 # pyproject (3.x needs Python >= 3.10 in nanobind-config.cmake; simpler >= 3.9).
 SIMPLER_NB_UP="$(grep -oP '"nanobind\K[^"]+' "$TMPDIR_CHECK/simpler/pyproject.toml" 2>/dev/null | head -1 || true)"
 if [[ -n "$SIMPLER_NB_UP" ]]; then
-  for f in Dockerfile.simpler.cann9.0 Dockerfile.simpler.sim.ubuntu22.04; do
+  for f in Dockerfile.simpler.cann9.0 Dockerfile.simpler.a5.cann9.0 Dockerfile.simpler.sim.ubuntu22.04; do
     if grep -qF "\"nanobind${SIMPLER_NB_UP}\"" "$REPO_ROOT/$f"; then
       ok "  OK   nanobind${SIMPLER_NB_UP} in $f"
     else
@@ -281,7 +292,7 @@ fi
 
 # simpler's build-system cmake floor (3.20) is mirrored by both simpler images.
 if [[ -n "$SIMPLER_CMAKE_UP" ]]; then
-  for f in Dockerfile.simpler.cann9.0 Dockerfile.simpler.sim.ubuntu22.04; do
+  for f in Dockerfile.simpler.cann9.0 Dockerfile.simpler.a5.cann9.0 Dockerfile.simpler.sim.ubuntu22.04; do
     if grep -qF "\"cmake>=${SIMPLER_CMAKE_UP}\"" "$REPO_ROOT/$f"; then
       ok "  OK   cmake>=${SIMPLER_CMAKE_UP} in $f"
     else
@@ -306,6 +317,75 @@ if [[ -n "$PTO_KERNELS_CANN_UP" ]]; then
 else
   warn "  SKIP pto-kernels CANN version — not found in its .gitlab-ci.yml"
 fi
+
+# ---------------------------------------------------------------------------
+# A2/A3 RDMA (HCCP + rdma-core) header staging.
+#
+# Since simpler PR #3467 the a2a3 onboard host runtime compiles RDMA by
+# default and requires hccp.h/hccp_common.h (PTO_HCCP_INCLUDE_DIR) plus
+# infiniband/verbs.h. The A2/A3 CANN images mirror pypto CI: fetch HCCP via
+# prepare_a2a3_rdma.sh, stage pinned rdma-core v44.0 headers, preserve
+# build/ci-rdma during cleanup, and do NOT apt-install libibverbs-dev.
+# A5 images must not carry the a2a3-only RDMA staging.
+# ---------------------------------------------------------------------------
+A2A3_IMAGES=(Dockerfile.hw-native-sys.cann9.0 Dockerfile.simpler.cann9.0)
+A5_IMAGES=(Dockerfile.hw-native-sys.a5.cann9.0 Dockerfile.simpler.a5.cann9.0)
+
+check_exact_arg() {
+  local label="$1" file="$2" upstream="$3" width="$4"
+  local cur
+  if [[ -z "$upstream" ]]; then
+    warn "  SKIP $label (upstream value not found)"
+    return 0
+  fi
+  cur="$(grep -oP "${label}=\K[0-9a-f]{${width}}" "$file" | head -1 || true)"
+  if [[ "$cur" == "$upstream" ]]; then
+    ok "  OK   $label in $(basename "$file")"
+  else
+    err "  DRIFT $label in $(basename "$file"): pinned ${cur:-<none>}, upstream ${upstream}"
+    DRIFT=1
+  fi
+}
+
+for f in "${A2A3_IMAGES[@]}"; do
+  path="$REPO_ROOT/$f"
+  check_exact_arg RDMA_CORE_REVISION "$path" "$RDMA_REVISION_UP" 40
+  check_exact_arg RDMA_CORE_SHA256 "$path" "$RDMA_SHA256_UP" 64
+  if grep -qF 'prepare_a2a3_rdma.sh' "$path"; then
+    ok "  OK   $f invokes prepare_a2a3_rdma.sh"
+  else
+    err "  DRIFT $f does not reference prepare_a2a3_rdma.sh"
+    DRIFT=1
+  fi
+  if grep -qF '";build_package_a2a3;"' "$path"; then
+    ok "  OK   $f gates RDMA staging on build_package_a2a3"
+  else
+    err "  DRIFT $f missing BUILD_TARGETS build_package_a2a3 gate"
+    DRIFT=1
+  fi
+  if grep -qF 'infiniband/verbs.h' "$path" && grep -qF '! -name ci-rdma' "$path"; then
+    ok "  OK   $f stages rdma-core headers and preserves build/ci-rdma"
+  else
+    err "  DRIFT $f missing rdma-core header staging or build/ci-rdma preservation"
+    DRIFT=1
+  fi
+  if grep -qE '^[[:space:]]*libibverbs-dev([[:space:]]|$)' "$path"; then
+    err "  DRIFT $f apt-installs libibverbs-dev (stage pinned rdma-core headers instead)"
+    DRIFT=1
+  else
+    ok "  OK   $f does not apt-install libibverbs-dev"
+  fi
+done
+
+for f in "${A5_IMAGES[@]}"; do
+  path="$REPO_ROOT/$f"
+  if grep -qE 'prepare_a2a3_rdma\.sh|RDMA_CORE_REVISION' "$path"; then
+    err "  DRIFT $f contains a2a3-only HCCP/rdma-core staging (A5 uses pto-isa RDMA headers)"
+    DRIFT=1
+  else
+    ok "  OK   $f has no a2a3-only HCCP/rdma-core staging"
+  fi
+done
 
 # ---------------------------------------------------------------------------
 # README example freshness.

@@ -1,11 +1,14 @@
 # syntax=docker/dockerfile:1
 # ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
-# IMAGE:        simpler-cann9   (variants: simpler-cann9.2 via CANN_VERSION, simpler-a5 via --a5)
+# IMAGE:        simpler-cann9   (A2/A3 910B; variant simpler-cann9.2 via CANN_VERSION)
+#               A5/950 uses Dockerfile.simpler.a5.cann9.0 (tag simpler-a5)
 # WHAT:         simpler runtime + pto-isa only (no pypto), for real Ascend 910B (a2a3) runs
 # BASE:         quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12  (default 9.0.0, 910b)
 # BUILD:        ./scripts/build-npu-images.sh simpler   (stdin build, no context: see BUILD below)
-# NEEDS NPU:    not to build (needs GitHub only); yes to run hardware UTs / onboard STs
-# PINS:         SIMPLER_COMMIT, PTO_ISA_COMMIT (from simpler's pto_isa.pin);
+# NEEDS NPU:    not to build (needs GitHub + codeload only); yes to run hardware UTs / onboard STs
+# PINS:         SIMPLER_COMMIT, PTO_ISA_COMMIT, RDMA_CORE_REVISION, RDMA_CORE_SHA256
+#               (pto-isa from simpler's pto_isa.pin; HCCP headers fetched by
+#               tools/ci/prepare_a2a3_rdma.sh from hicann/hcomm at hcomm.pin);
 #               after a bump run scripts/dockerfile-sync-check.sh
 # VERIFY BUILD: docker run --rm simpler-cann9 bash -lc 'python -c "import simpler"'
 #               (no device flags = touches no card, so no queue needed)
@@ -30,13 +33,19 @@
 #   INSTALL_PREFIX  (default: /opt)   — root for simpler and pto-isa installs
 #   SIMPLER_COMMIT  (default: 126c565d86c06f91279b65dc96a92e0b30f4d15a) — simpler commit to build from; changing it busts cache
 #   PTO_ISA_COMMIT  (default: b226bae3f4908b808f460882563df14c4d11b01f) — pto-isa commit from simpler's pto_isa.pin at the pinned simpler commit
+#   BUILD_TARGETS   (default: build_package_a2a3;build_package_sim)
+#                   runtime targets; build_package_a2a3 triggers HCCP/rdma-core header staging
 #
 # REQUIREMENTS:
-#   - Internet access during build (GitHub)
+#   - Internet access during build (GitHub, hicann/hcomm, codeload.github.com)
 #   - Ascend 910B NPUs + host driver at runtime
 #   - CANN >= 9.0.0: libopapi.so must export aclnnShmemSdmaStarsQuery
 #     (absent in CANN 8.5.0) for comm_alloc_windows / SDMA workspace.
 #     9.0.0 and 9.2.0-beta.1 are built/tested.
+#   - A2/A3 RDMA is compile-by-default since simpler PR #3467: the build stages
+#     HCCP headers (hccp.h, hccp_common.h) and pinned rdma-core v44.0 headers
+#     (infiniband/verbs.h etc.) under build/ci-rdma. Runtime symbols come from
+#     the installed CANN libraries.
 #
 # SCOPE (this image): real NPU execution on Ascend 910B (a2a3 platform).
 #   simpler upstream supports simulator platforms (a2a3sim/a5sim), but this image
@@ -49,14 +58,8 @@
 #   docker build --build-arg CANN_VERSION=9.2.0-beta.1 -t simpler-cann9.2 - < Dockerfile.simpler.cann9.0
 #
 # BUILD (A5 / URMA — CANN 9.3 on 950 silicon):
-#   docker build --build-arg CANN_VERSION=9.3.0-beta.1 --build-arg CANN_SOC=950 \
-#     --build-arg BUILD_TARGETS=build_package_a5 -t simpler-a5 - < Dockerfile.simpler.cann9.0
-#   CANN 9.2.0 cannot build this target: hcomm's HCOMM_CCU_RES_TYPE_CASC_CNT,
-#   which simpler's A5 CCU registration needs, first appears on the 9.3.0 line
-#   (hcomm 2b5d32c30, in no release tag up to and including v9.2.0).
-#   Only the 950 base image ships the A5 AICore codegen (dav-c310) and the HCCL
-#   channel-config API (HcclChannelAcquireWithConfig) the URMA provider needs.
-#   Run A5 tests with --platform a5; this image does NOT build a2a3.
+#   A5 images are built from the dedicated A5 Dockerfile (tag simpler-a5):
+#   docker build -t simpler-a5 - < Dockerfile.simpler.a5.cann9.0
 #
 # BUILD (pinned simpler + pinned pto-isa):
 #   docker build --build-arg SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f -t simpler-cann9 - < Dockerfile.simpler.cann9.0
@@ -84,8 +87,11 @@
 #
 #   cd /opt/simpler
 #   # Rebuild with the a2a3 + sim targets, as the image build does:
+#   . /opt/simpler/build/ci-rdma/env.sh
+#   export CMAKE_INCLUDE_PATH="/opt/simpler/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
 #   pip install --no-build-isolation \
 #     --config-settings=build.targets=build_package_a2a3\;build_package_sim ".[test]"
+#   # Never rm -rf build/: build/ci-rdma holds the staged HCCP + rdma-core headers.
 #   # No-hardware UTs (CI job ut-no-hardware):
 #   python -m pytest tests/ut -m "not requires_hardware" -v
 #   # Hardware UTs (CI job ut-a2a3):
@@ -104,8 +110,8 @@
 #   python examples/workers/l3/multi_chip_dispatch/main.py -p a2a3 -d 0-1
 
 # CANN_SOC selects the silicon flavour of the base image: 910b (a2a3) or 950 (A5).
-# Only the 950 image carries the A5 AICore codegen (dav-c310) and the HCCL
-# channel-config API the URMA provider needs — see BUILD_TARGETS below.
+# This file is the A2/A3 (910B) image; CANN_SOC defaults to 910b. A5/950 images
+# use Dockerfile.simpler.a5.cann9.0.
 ARG CANN_VERSION=9.0.0
 ARG CANN_SOC=910b
 FROM quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12
@@ -199,6 +205,50 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install torch --index-url https://download.pytorch.org/whl/cpu
 
+# A2/A3 onboard RDMA build headers (mirrors upstream pypto/simpler CI).
+# simpler PR #3467 (2026-12-09) made RDMA compile-by-default on A2/A3, so the
+# a2a3 onboard host CMake requires hccp.h + hccp_common.h (PTO_HCCP_INCLUDE_DIR)
+# and infiniband/verbs.h even for SDMA-only builds. CANN ships neither.
+# tools/ci/prepare_a2a3_rdma.sh reads hcomm.pin (pinned HCOMM commit) and
+# verifies the checkout; rdma-core headers are staged from the same pinned
+# rdma-core v44.0 archive pypto CI uses (headers only; no libibverbs link).
+ARG BUILD_TARGETS="build_package_a2a3;build_package_sim"
+ARG RDMA_CORE_REVISION=91392a91eb41affee3bd75dc7d03eb86b4854aea
+ARG RDMA_CORE_SHA256=ebe631315f12dd1eaae3c7231107a5d16623a948926c08606ca8d3556b888d64
+RUN set -eu; \
+    need_rdma=0; \
+    if [ -z "${BUILD_TARGETS}" ]; then need_rdma=1; fi; \
+    case ";${BUILD_TARGETS};" in *";build_package_a2a3;"*) need_rdma=1 ;; esac; \
+    if [ "${need_rdma}" -eq 1 ]; then \
+      if [ ! -f tools/ci/prepare_a2a3_rdma.sh ]; then \
+        echo "ERROR: tools/ci/prepare_a2a3_rdma.sh missing at this SIMPLER_COMMIT" >&2; \
+        exit 1; \
+      fi; \
+      bash tools/ci/prepare_a2a3_rdma.sh; \
+      . build/ci-rdma/env.sh; \
+      rdma_dir="${SIMPLER_DIR}/build/ci-rdma"; \
+      curl --fail --location --retry 3 --max-time 120 \
+        "https://codeload.github.com/linux-rdma/rdma-core/tar.gz/${RDMA_CORE_REVISION}" \
+        -o "$rdma_dir/rdma-core.tar.gz"; \
+      echo "${RDMA_CORE_SHA256}  $rdma_dir/rdma-core.tar.gz" | sha256sum -c - >/dev/null; \
+      mkdir -p "$rdma_dir/include/infiniband" "$rdma_dir/include/rdma"; \
+      tar -xzf "$rdma_dir/rdma-core.tar.gz" -C "$rdma_dir/include/infiniband" --strip-components=2 \
+        "rdma-core-${RDMA_CORE_REVISION}/libibverbs/verbs.h" \
+        "rdma-core-${RDMA_CORE_REVISION}/libibverbs/verbs_api.h"; \
+      tar -xzf "$rdma_dir/rdma-core.tar.gz" -C "$rdma_dir/include/rdma" --strip-components=3 \
+        "rdma-core-${RDMA_CORE_REVISION}/kernel-headers/rdma/ib_user_ioctl_verbs.h" \
+        "rdma-core-${RDMA_CORE_REVISION}/kernel-headers/rdma/ib_user_verbs.h"; \
+      mv "$rdma_dir/include/rdma/ib_user_ioctl_verbs.h" "$rdma_dir/include/infiniband/"; \
+      rm -f "$rdma_dir/rdma-core.tar.gz"; \
+      test -f "$PTO_HCCP_INCLUDE_DIR/hccp.h"; \
+      test -f "$PTO_HCCP_INCLUDE_DIR/hccp_common.h"; \
+      test -f "$rdma_dir/include/infiniband/verbs.h"; \
+      test -f "$rdma_dir/include/infiniband/ib_user_ioctl_verbs.h"; \
+      test -f "$rdma_dir/include/rdma/ib_user_verbs.h"; \
+      echo "HCCP include: $PTO_HCCP_INCLUDE_DIR"; \
+      echo "RDMA include: $rdma_dir/include"; \
+    fi
+
 # Build and install the simpler C++ extension. Select a2a3 plus sim
 # explicitly: a2a3 mirrors simpler CI's onboard jobs, and sim is what the
 # no-hardware UT suite (tests/ut, `-m "not requires_hardware"`) exercises.
@@ -206,11 +256,17 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # including A5, which needs HcclChannelAcquireWithConfig — absent from CANN
 # 9.0.0 and 9.2.0-beta.1.
 # `[test]` matches CI (`.[test]`) and provides safetensors/pytest-timeout/etc.
-# Override via --build-arg BUILD_TARGETS=build_package_a5 together with
-# CANN_SOC=950 to get a URMA-capable A5 image.
-ARG BUILD_TARGETS="build_package_a2a3;build_package_sim"
 RUN --mount=type=cache,target=/root/.cache/pip \
-    rm -rf ./build && \
+    set -eu; \
+    if [ -f build/ci-rdma/env.sh ]; then \
+      . build/ci-rdma/env.sh; \
+      export CMAKE_INCLUDE_PATH="${SIMPLER_DIR}/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"; \
+    fi; \
+    if [ -d ./build/ci-rdma ]; then \
+      find ./build -mindepth 1 -maxdepth 1 ! -name ci-rdma -exec rm -rf -- {} +; \
+    else \
+      rm -rf ./build; \
+    fi; \
     pip install --no-build-isolation \
       --config-settings "build.targets=${BUILD_TARGETS}" ".[test]"
 

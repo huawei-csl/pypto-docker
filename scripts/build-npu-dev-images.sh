@@ -20,7 +20,11 @@
 #   SIMPLER_FORK_REMOTE_NAME fork remote name for the simpler image (default: none — no fork configured)
 #   SIMPLER_FORK_REMOTE_URL  fork remote URL for the simpler image  (default: none — no fork configured)
 #   PYPTO_BASE_IMAGE       base image tag for pypto, default pypto3-hw-native-sys:cann9
+#                          (use pypto3-hw-native-sys:a5 for an A5 dev image,
+#                          built from Dockerfile.hw-native-sys.a5.cann9.0)
 #   SIMPLER_BASE_IMAGE     base image tag for simpler, default simpler-cann9
+#                          (use simpler-a5 for an A5 dev image, built from
+#                          Dockerfile.simpler.a5.cann9.0)
 #   BUILD_TARGETS          simpler build.targets for the simpler dev layer (default
 #                          build_package_a2a3;build_package_sim; set build_package_a5
 #                          with SIMPLER_BASE_IMAGE=simpler-a5 for an A5 dev image;

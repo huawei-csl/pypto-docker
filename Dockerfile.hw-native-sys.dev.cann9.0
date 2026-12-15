@@ -98,7 +98,15 @@ RUN if [ -n "${FORK_REMOTE_URL}" ]; then \
 
 # Base image installs pypto non-editably (pip install ".[dev]"). Re-install
 # editable so source edits made inside the container (e.g. after checking out
-# a fork branch) take effect without a full reinstall.
+# a fork branch) take effect without a full reinstall. This step builds pypto
+# only (it does not reconfigure simpler's onboard runtime).
+#
+# Manual simpler-runtime rebuild inside this image (if you edit /opt/pypto/runtime):
+#   cd /opt/pypto/runtime
+#   . /opt/pypto/runtime/build/ci-rdma/env.sh
+#   export CMAKE_INCLUDE_PATH="/opt/pypto/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
+#   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .
+# (A5 base images have no build/ci-rdma env and need none; do not rm -rf build/.)
 RUN --mount=type=cache,target=/root/.cache/pip \
     cd "${PYPTO_DIR}" && pip install --no-build-isolation -e ".[dev]"
 

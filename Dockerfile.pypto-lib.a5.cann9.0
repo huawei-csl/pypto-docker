@@ -1,0 +1,141 @@
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto-lib-hw-native-sys:a5   (Ascend 950 / A5)
+# WHAT:         pypto-lib checkout + model deps on top of the pypto A5 NPU image (onboard model runs)
+# BASE:         pypto3-hw-native-sys:a5  (BASE_IMAGE; build it first)
+# BUILD:        docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
+# NEEDS NPU:    not to build; yes to run examples/models on a device
+# PINS:         PYPTO_LIB_COMMIT here; pypto/pto-isa/ptoas/torch come from the base image
+# VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:a5 bash -lc 'python -c "import pypto, torch, safetensors, transformers"'
+# COST:         ~1-2 min on top of a built base; 18.9 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
+# pypto-lib Ascend 950 (A5) image (real NPU, a5 / URMA)
+#
+# Purpose:
+#   Run pypto-lib examples and model scripts on onboard NPUs.
+#   Extends the pypto CANN toolchain image with a baked pypto-lib checkout
+#   and the pypto-lib-specific Python deps its CI installs on top of the
+#   pypto toolchain (safetensors, transformers, pre-commit hook envs).
+#
+# Alignment with pypto-lib repo (docs/get-started/installation.md + .github/):
+#   - CANN 9.3.0-beta.1     (950 base image; A5 URMA toolchain)
+#   - pypto / simpler / pto-isa / ptoas / torch
+#                            all pinned by the base image to CI defaults
+#                            (pypto dc30eba1, torch 2.10.0, ptoas v0.80,
+#                             pto-isa auto-derived from runtime/pto_isa.pin).
+#   - pypto-lib             pinned to upstream main (ci.yml follows origin HEAD).
+#   - Python deps           pypto-lib CI unit-tests installs `safetensors`;
+#                            model scripts (qwen3_14b, deepseek_v4_*) import
+#                            `transformers`. Both are added here on top of the
+#                            base image.
+#   - pre-commit            .pre-commit-config.yaml pins ruff v0.14.8, which
+#                            the base image already carries; this image warms
+#                            the hook envs so `pre-commit run` works offline.
+#
+# Prerequisite base image (build once):
+#   docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+#
+# BUILD (defaults — pinned pypto-lib 260a29d3):
+#   docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
+#
+# BUILD (custom pypto-lib commit):
+#   docker build \
+#     --build-arg PYPTO_LIB_COMMIT=260a29d365c7b5251d3cb7e343cedd850bbbe57a \
+#     -t pypto-lib-hw-native-sys:a5 \
+#     - < Dockerfile.pypto-lib.a5.cann9.0
+#
+# BUILD (follow main — no pin):
+#   docker build \
+#     --build-arg PYPTO_LIB_COMMIT=main \
+#     -t pypto-lib-hw-native-sys:a5 \
+#     - < Dockerfile.pypto-lib.a5.cann9.0
+#
+# RUN (single device):
+#   docker run --rm -it \
+#     --privileged --ipc=host \
+#     -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro \
+#     -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+#     -v /dev:/dev \
+#     pypto-lib-hw-native-sys:a5
+#
+# RUN (multi-device / HCCL — MUST use --pid=host):
+#   docker run --rm -it \
+#     --privileged --ipc=host --pid=host \
+#     --cap-add=SYS_PTRACE --security-opt seccomp=unconfined \
+#     -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro \
+#     -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro \
+#     -v /dev:/dev \
+#     pypto-lib-hw-native-sys:a5
+#
+# QUICK CHECKS INSIDE CONTAINER:
+#   cd /opt/pypto-lib
+#   npu-smi info
+#   python -c "import pypto, torch, safetensors, transformers; print('deps ok')"
+#   python examples/beginner/hello_world.py -p a5 -d 0
+#   python examples/advanced/allreduce.py -p a5 -d 0,1
+#   pytest tests -v                     # pypto-lib CI unit-tests job
+#   pre-commit run --all-files          # pypto-lib CI pre-commit job
+#
+# HCCL collectives (multi-card examples):
+#   export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so
+#   python examples/advanced/allreduce.py -p a5 -d 0,1
+#
+# LOCAL ITERATION:
+#   docker run ... -v /path/to/pypto-lib:/opt/pypto-lib pypto-lib-hw-native-sys:a5
+
+ARG BASE_IMAGE=pypto3-hw-native-sys:a5
+FROM ${BASE_IMAGE}
+
+ARG INSTALL_PREFIX=/opt
+ARG PYPTO_LIB_COMMIT=260a29d365c7b5251d3cb7e343cedd850bbbe57a
+
+ENV PYPTO_LIB_DIR=${INSTALL_PREFIX}/pypto-lib
+
+RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto-lib.git "${PYPTO_LIB_DIR}" && \
+    if [ "${PYPTO_LIB_COMMIT}" != "main" ]; then \
+      if ! git -C "${PYPTO_LIB_DIR}" cat-file -e "${PYPTO_LIB_COMMIT}^{commit}" 2>/dev/null; then \
+        git -C "${PYPTO_LIB_DIR}" fetch origin "${PYPTO_LIB_COMMIT}"; \
+      fi && \
+      git -C "${PYPTO_LIB_DIR}" checkout "${PYPTO_LIB_COMMIT}"; \
+    fi && \
+    git -C "${PYPTO_LIB_DIR}" rev-parse --short HEAD
+
+# pypto-lib-specific Python deps on top of the pypto base image:
+#   - safetensors: imported by model scripts; pypto-lib CI unit-tests job
+#     installs it explicitly (.github/workflows/ci.yml: `pip install pytest
+#     numpy safetensors`).
+#   - transformers: imported by models/qwen3_14b, models/deepseek_v4_*, and
+#     the serving test harness.
+# torch is NOT installed here — the base image already pins torch==2.10.0
+# (CPU wheel), matching pypto-lib CI's device jobs (torch-version: 'torch==2.10.0').
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install "safetensors" "transformers"
+
+# Pre-warm pre-commit hook environments so `pre-commit run --all-files` works
+# offline and without a first-run download inside the container. Needs the
+# cloned .git to exist — it does, from the clone step above.
+# `--config /dev/stdin` is not an option here because install-hooks reads the
+# repo-committed config; it uses ruff v0.14.8 (which the base image already
+# has installed globally) and three `language: python` local hooks whose
+# virtualenvs this step creates.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    cd "${PYPTO_LIB_DIR}" && \
+    git config --global --add safe.directory "${PYPTO_LIB_DIR}" && \
+    pre-commit install-hooks
+
+WORKDIR ${PYPTO_LIB_DIR}
+
+# Prepend pypto-lib to PYTHONPATH — do NOT overwrite. The base image sets a
+# carefully-ordered PYTHONPATH (purelib symlink first, then pypto/runtime/python,
+# then CANN paths); overwriting it would hide `import pypto` behind the CANN
+# ENTRYPOINT re-prepend and break the runtime scripts the base publishes.
+ENV PYTHONPATH=${PYPTO_LIB_DIR}:${PYTHONPATH}
+
+CMD ["bash"]

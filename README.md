@@ -14,15 +14,18 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 ## Repository Contents
 
 - [README.md](README.md): Repository index and quick usage.
-- [Dockerfile.hw-native-sys.cann9.0](Dockerfile.hw-native-sys.cann9.0): Standalone PyPTO image that clones all sources from GitHub at build time.
+- [Dockerfile.hw-native-sys.cann9.0](Dockerfile.hw-native-sys.cann9.0): Standalone PyPTO image for A2/A3 (Ascend 910B) that clones all sources from GitHub at build time.
+- [Dockerfile.hw-native-sys.a5.cann9.0](Dockerfile.hw-native-sys.a5.cann9.0): Standalone PyPTO image for A5 (Ascend 950 / URMA, CANN 9.3).
 - [Dockerfile.hw-native-sys.dev.cann9.0](Dockerfile.hw-native-sys.dev.cann9.0): Personal dev layer on top of `pypto3-hw-native-sys:cann9` — your git identity + editable install. See "Personal Dev Setup" below.
-- [Dockerfile.simpler.cann9.0](Dockerfile.simpler.cann9.0): Standalone simpler image with pinned commit support and HCCL-safe runtime defaults.
+- [Dockerfile.simpler.cann9.0](Dockerfile.simpler.cann9.0): Standalone simpler image for A2/A3 (Ascend 910B) with pinned commit support and HCCL-safe runtime defaults.
+- [Dockerfile.simpler.a5.cann9.0](Dockerfile.simpler.a5.cann9.0): Standalone simpler image for A5 (Ascend 950 / URMA, CANN 9.3).
 - [Dockerfile.simpler.dev.cann9.0](Dockerfile.simpler.dev.cann9.0): Personal dev layer on top of `simpler-cann9` — your git identity + editable install. See "Personal Dev Setup" below.
 - [Dockerfile.pytorch-hccl-tests.cann9.0](Dockerfile.pytorch-hccl-tests.cann9.0): Standalone HCCL micro-benchmark image (`torchrun` + pytorch-hccl-tests fork).
 - [Dockerfile.hw-native-sys.sim.ubuntu22.04](Dockerfile.hw-native-sys.sim.ubuntu22.04): Standalone local simulation image for PyPTO (`a2a3sim`/`a5sim`) on x86_64 without NPU devices.
 - [Dockerfile.simpler.sim.ubuntu22.04](Dockerfile.simpler.sim.ubuntu22.04): Standalone simpler-only simulation image (`a2a3sim`/`a5sim`) for L3 worker STs without pypto or CANN.
 - [Dockerfile.pypto-lib.sim.ubuntu22.04](Dockerfile.pypto-lib.sim.ubuntu22.04): Thin layer on `pypto3-hw-native-sys:sim` with a baked `pypto-lib` checkout for example/model sim smoke tests.
-- [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Thin layer on `pypto3-hw-native-sys:cann9` with a baked `pypto-lib` checkout for onboard NPU model runs.
+- [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Thin layer on `pypto3-hw-native-sys:cann9` (A2/A3) with a baked `pypto-lib` checkout for onboard NPU model runs.
+- [Dockerfile.pypto-lib.a5.cann9.0](Dockerfile.pypto-lib.a5.cann9.0): Thin layer on `pypto3-hw-native-sys:a5` with a baked `pypto-lib` checkout for A5 onboard model runs.
 - [Dockerfile.pto-kernels.cann9.0](Dockerfile.pto-kernels.cann9.0): Standalone pto-kernels image (CANN 9.2.1 base; clones `huawei-csl/pto-kernels`) — CA-model simulation, kernel/wheel builds, and real-NPU pytest runs.
 - [docker-entrypoint-cann.sh](docker-entrypoint-cann.sh): Runtime helper for workspace/runtime symlink handling.
 - [AGENTS.md](AGENTS.md): **Start here if you are an agent** — image catalogue, the rules (queue, shared tags, pins, secrets), and the AGENT SUMMARY block every Dockerfile opens with.
@@ -32,13 +35,16 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 ## Purpose of Each File
 
 - [README.md](README.md): Top-level index of the repository, with build commands and runtime guidance.
-- [Dockerfile.hw-native-sys.cann9.0](Dockerfile.hw-native-sys.cann9.0): Build a standalone PyPTO image by cloning repositories during build; best for reproducible CI-like setup without local source dependencies.
-- [Dockerfile.simpler.cann9.0](Dockerfile.simpler.cann9.0): Build a standalone simpler-only image for runtime and worker validation when pypto is not required.
+- [Dockerfile.hw-native-sys.cann9.0](Dockerfile.hw-native-sys.cann9.0): Build a standalone PyPTO A2/A3 image by cloning repositories during build; best for reproducible CI-like setup without local source dependencies.
+- [Dockerfile.hw-native-sys.a5.cann9.0](Dockerfile.hw-native-sys.a5.cann9.0): Build a standalone PyPTO A5 (950 / URMA) image (CANN 9.3 on 950).
+- [Dockerfile.simpler.cann9.0](Dockerfile.simpler.cann9.0): Build a standalone simpler-only A2/A3 image for runtime and worker validation when pypto is not required.
+- [Dockerfile.simpler.a5.cann9.0](Dockerfile.simpler.a5.cann9.0): Build a standalone simpler-only A5 (950 / URMA) image.
 - [Dockerfile.pytorch-hccl-tests.cann9.0](Dockerfile.pytorch-hccl-tests.cann9.0): Build a standalone HCCL benchmark image for baseline latency/bandwidth/allreduce comparisons (not for pypto/simpler composite tests).
 - [Dockerfile.hw-native-sys.sim.ubuntu22.04](Dockerfile.hw-native-sys.sim.ubuntu22.04): Build a standalone simulation-only PyPTO image for local development/testing on CPU-hosted simulators (`a2a3sim`, `a5sim`).
 - [Dockerfile.simpler.sim.ubuntu22.04](Dockerfile.simpler.sim.ubuntu22.04): Build a standalone simpler-only simulation image for L3 worker/collective STs on `a2a3sim` without pypto or CANN.
 - [Dockerfile.pypto-lib.sim.ubuntu22.04](Dockerfile.pypto-lib.sim.ubuntu22.04): Build a pypto-lib sim image (extends `pypto3-hw-native-sys:sim`) for example/model smoke tests on `a2a3sim`/`a5sim`.
-- [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Build a pypto-lib NPU image (extends `pypto3-hw-native-sys:cann9`) for onboard model runs on Ascend 910B.
+- [Dockerfile.pypto-lib.cann9.0](Dockerfile.pypto-lib.cann9.0): Build a pypto-lib NPU image (extends `pypto3-hw-native-sys:cann9`) for onboard model runs on Ascend 910B (A2/A3).
+- [Dockerfile.pypto-lib.a5.cann9.0](Dockerfile.pypto-lib.a5.cann9.0): Build a pypto-lib A5 NPU image (extends `pypto3-hw-native-sys:a5`).
 - [Dockerfile.pto-kernels.cann9.0](Dockerfile.pto-kernels.cann9.0): Build a pto-kernels image from the official CANN base (9.2.1, as its `.gitlab-ci.yml` uses). pto-kernels' simulator is the CANN CA model (`msprof`/`cannsim`/`linked`), so one image serves both NPU-free simulation and onboard runs; the compiled `pto_kernels` wheel is pre-installed, and the tests' kernels are traced under `msprof op simulator`. The `tests/` suite still requires either that simulator wrapper or a real NPU — a plain `python3 -m pytest` has no device (its conftest binds `torch.npu` at import).
 - [docker-entrypoint-cann.sh](docker-entrypoint-cann.sh): Runtime helper script that normalizes runtime layout (workspace/runtime symlink behavior) before launching the container command.
 - [TASK_QUEUE.md](TASK_QUEUE.md): Verified instructions for running these containers on the NPU hosts (all of them run the `task-submit` queue): what to change vs. the recipes above, queue-joined container setup, test/distributed commands, one-shot host runs, and pitfalls (incl. the libhccl preload trap).
@@ -50,7 +56,8 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - No local source checkout is required.
 - Build works from any directory using stdin input.
 - Repositories (`pypto`, `pto-isa`) are cloned during build.
-- Key behavior is controlled via build args (`CANN_VERSION`, `INSTALL_PREFIX`, `PYPTO_COMMIT`, `PTO_ISA_COMMIT`).
+- Key behavior is controlled via build args (`CANN_VERSION`, `INSTALL_PREFIX`, `PYPTO_COMMIT`, `PTO_ISA_COMMIT`, `BUILD_TARGETS`, `RDMA_CORE_REVISION`, `RDMA_CORE_SHA256`).
+- A2/A3 builds stage HCCP + rdma-core headers (see "A2/A3 RDMA headers" under Build Requirements).
 
 > **Running on real NPUs?** Every NPU host (`hng-atlas01` / `02` / `03`) runs the card queue.
 > Read [TASK_QUEUE.md](TASK_QUEUE.md) first — every card-touching command, including tests
@@ -63,6 +70,34 @@ pinned-commit bump (`PYPTO_COMMIT`, `SIMPLER_COMMIT`, ...) doesn't force a
 full re-download of unchanged dependencies. Docker 23+ enables BuildKit by
 default for `docker build`; on older installs, `export DOCKER_BUILDKIT=1`
 first (the `scripts/build-*.sh` wrappers already do this).
+
+### A2/A3 RDMA headers (HCCP + rdma-core)
+
+simpler compiles its SDMA+RDMA providers by default on A2/A3 (simpler PR #3467), so
+the a2a3 onboard CMake requires `hccp.h`/`hccp_common.h` (via `PTO_HCCP_INCLUDE_DIR`)
+and `infiniband/verbs.h` even for SDMA-only workloads. Following pypto / pypto-lib CI,
+the A2/A3 images (`Dockerfile.hw-native-sys.cann9.0`, `Dockerfile.simpler.cann9.0`):
+
+- run the repo's `prepare_a2a3_rdma.sh` to fetch HCCP headers from `hicann/hcomm`
+  (simpler reads `hcomm.pin`; pypto's pinned runtime still follows hcomm's default
+  branch HEAD, matching pypto CI's temporary state)
+- stage headers from the pinned rdma-core v44.0 archive (`RDMA_CORE_REVISION` /
+  `RDMA_CORE_SHA256`, verified by `scripts/dockerfile-sync-check.sh`) under
+  `build/ci-rdma/include`, rather than relying on a distro `libibverbs-dev` package
+- preserve `build/ci-rdma` when cleaning the build directory (runtime symbols come
+  from the installed CANN libraries; only the headers are staged)
+
+The A5 images (`*.a5.cann9.0`) use the pinned PTO-ISA RDMA/HNS1825 headers and stage
+none of this; simulation images need none either. If you rebuild the simpler runtime
+inside an A2/A3 container, source the generated env file and keep `build/ci-rdma`:
+
+```bash
+# pypto image: cd /opt/pypto/runtime; standalone simpler image: cd /opt/simpler
+. /opt/pypto/runtime/build/ci-rdma/env.sh
+export CMAKE_INCLUDE_PATH="/opt/pypto/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
+pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .
+# standalone simpler: . /opt/simpler/build/ci-rdma/env.sh, include dir /opt/simpler/build/ci-rdma/include
+```
 
 ## Build Commands
 
@@ -263,6 +298,13 @@ Build pypto-lib NPU image (requires `pypto3-hw-native-sys:cann9` base):
 ```bash
 docker build -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
 docker build -t pypto-lib-hw-native-sys:cann9 - < Dockerfile.pypto-lib.cann9.0
+```
+
+Build pypto-lib A5 NPU image (requires `pypto3-hw-native-sys:a5` base):
+
+```bash
+docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
 ```
 
 ## Claude Code in containers
@@ -469,15 +511,18 @@ export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so   # direct / no-queue
 
 The **pytorch-hccl-tests** image uses torch HCCL directly and does not need `LD_PRELOAD`; it still requires `--pid=host` for multi-rank NPU collectives.
 
-### Base image selection: 910B vs 950 (A5)
+### Base image selection: 910B (A2/A3) vs 950 (A5)
 
-`CANN_VERSION` and `CANN_SOC` pick the base image; `BUILD_TARGETS` picks which
-platforms the runtime compiles. Defaults are 910B/a2a3, unchanged.
+Each platform has its own Dockerfile: `Dockerfile.{hw-native-sys,simpler}.cann9.0`
+builds a2a3 (910B), `Dockerfile.{hw-native-sys,simpler}.a5.cann9.0` builds A5 (950),
+and `Dockerfile.*.sim.ubuntu22.04` builds both simulators. `scripts/build-npu-images.sh
+--a5` selects the A5 files. `CANN_VERSION`, `CANN_SOC` and `BUILD_TARGETS` remain
+build args with per-file defaults:
 
-| Target | base image | build targets |
-| ------ | ---------- | ------------- |
-| a2a3 (default) | `cann:${CANN_VERSION}-910b-ubuntu22.04-py3.12` | `build_package_a2a3;build_package_sim` |
-| A5 / URMA | `cann:9.3.0-beta.1-950-ubuntu22.04-py3.12` | `build_package_a5` |
+| Target | Dockerfile | base image | build targets |
+| ------ | ---------- | ---------- | ------------- |
+| a2a3 (default) | `Dockerfile.{hw-native-sys,simpler}.cann9.0` | `cann:${CANN_VERSION}-910b-ubuntu22.04-py3.12` | `build_package_a2a3;build_package_sim` |
+| A5 / URMA | `Dockerfile.{hw-native-sys,simpler}.a5.cann9.0` | `cann:9.3.0-beta.1-950-ubuntu22.04-py3.12` | `build_package_a5` |
 
 An A5 image needs **CANN 9.3.0-beta.1 or newer on the 950 line**. Earlier
 releases fail, each for its own reason, and both failures are compile-time:
@@ -664,16 +709,18 @@ Build the A5 images (see the base-image table above for why 9.3 is the default):
 ./scripts/build-npu-images.sh --a5 pypto      # just pypto3-hw-native-sys:a5
 ```
 
-`--a5` implies `CANN_VERSION=9.3.0-beta.1`, `CANN_SOC=950` and
+`--a5` selects `Dockerfile.hw-native-sys.a5.cann9.0` / `Dockerfile.simpler.a5.cann9.0`
+whose defaults are `CANN_VERSION=9.3.0-beta.1`, `CANN_SOC=950` and
 `BUILD_TARGETS=build_package_a5`, tagging `pypto3-hw-native-sys:a5` /
-`simpler-a5`. These images build **only** a5 — not a2a3. `pto-kernels` has no A5
-variant and is skipped. Any env var still overrides the defaults. The equivalent
-direct build:
+`simpler-a5`. These images build **only** a5 — not a2a3 — and need no HCCP /
+libibverbs headers (A5 RDMA/HNS1825 uses the pinned PTO-ISA RDMA headers).
+`pto-kernels` has no A5 variant and is skipped. Any env var still overrides the
+defaults. The equivalent direct builds:
 
 ```bash
-docker build --build-arg CANN_VERSION=9.3.0-beta.1 --build-arg CANN_SOC=950 \
-  --build-arg BUILD_TARGETS=build_package_a5 \
-  -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.cann9.0
+docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+docker build -t simpler-a5 - < Dockerfile.simpler.a5.cann9.0
+docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
 ```
 
 Run (multi-device, as URMA needs):
@@ -724,9 +771,11 @@ external Clos network. A PCIe chassis of Ascend950PR add-in cards is a
 different product and has no UB fabric.
 
 Device counts: `urma_multi_jetty` needs 2, `urma_concurrent_senders` and
-`urma_deferred_completion` need 3. URMA is compiled in by default and RDMA is
-OFF by default, so no extra env is required. `LD_PRELOAD` is **not** needed —
-that is the HCCL-collectives path, not URMA.
+`urma_deferred_completion` need 3. URMA and the A5 RDMA/HNS1825 provider are
+compiled in by default (simpler PR #3467 also made A2/A3 RDMA compile-by-default;
+the A2/A3 images stage its HCCP + rdma-core headers at build time, while A5 uses
+the pinned PTO-ISA RDMA headers baked into the image), so no extra env is required.
+`LD_PRELOAD` is **not** needed — that is the HCCL-collectives path, not URMA.
 
 **Check the interconnect first — URMA needs UB links between cards.** This is a
 five-second check that can save a 20GB pull and a 15-minute build:

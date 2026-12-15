@@ -36,7 +36,8 @@ for arbitrary SHAs you check out later.
 
 | Image | `cd` to |
 |-------|---------|
-| `Dockerfile.hw-native-sys.cann9.0` (standalone) | `/opt/pypto` |
+| `Dockerfile.hw-native-sys.cann9.0` (A2/A3 standalone) | `/opt/pypto` |
+| `Dockerfile.hw-native-sys.a5.cann9.0` (A5 standalone) | `/opt/pypto` |
 
 Use the **same** `python` / `pip` for configure and install (`which python3 pip`).
 
@@ -148,13 +149,22 @@ If only `runtime/` (simpler submodule) changed:
 
 ```bash
 cd /opt/pypto/runtime
+# A2/A3 images: HCCP + rdma-core headers were staged at image build time.
+# Source the generated env and include path before configuring (skip on A5/sim images).
+. /opt/pypto/runtime/build/ci-rdma/env.sh
+export CMAKE_INCLUDE_PATH="/opt/pypto/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
 pip install --no-build-isolation \
   --config-settings "build.targets=build_package_a2a3;build_package_sim" .
 ```
 
 Pass the targets explicitly (as the image build does): without them simpler builds its
 default list, which includes the A5 onboard runtime and fails on CANN 9.0 ("A5 onboard build
-requires CANN HCCL channel-config APIs"). On an A5 image use `build.targets=build_package_a5`.
+requires CANN HCCL channel-config APIs"). On an A5 image (`Dockerfile.hw-native-sys.a5.cann9.0`)
+use `build.targets=build_package_a5`; it needs no HCCP/rdma env (A5 RDMA uses pinned
+PTO-ISA headers). On A2/A3 images never `rm -rf build/` — it deletes the staged
+`build/ci-rdma` headers and `env.sh`. If you see `A2/A3 RDMA requires hccp.h and
+hccp_common.h` or `infiniband/verbs.h`, source the env file as above (or re-run the
+prepare script on a fresh checkout).
 
 PyPTO’s distributed tests import `simpler.task_interface`; rebuild simpler **before**
 re-running dist ST if runtime APIs changed.

@@ -14,10 +14,13 @@ Read that block first; the detailed BUILD / RUN / COMMANDS sections follow it.
 
 | Need | Dockerfile | Image | NPU? |
 |---|---|---|---|
-| pypto on real cards | `Dockerfile.hw-native-sys.cann9.0` | `pypto3-hw-native-sys:cann9` | run |
-| simpler only, real cards | `Dockerfile.simpler.cann9.0` | `simpler-cann9` | run |
+| pypto on real cards (A2/A3) | `Dockerfile.hw-native-sys.cann9.0` | `pypto3-hw-native-sys:cann9` | run |
+| pypto on A5 (950 / URMA) | `Dockerfile.hw-native-sys.a5.cann9.0` | `pypto3-hw-native-sys:a5` | run |
+| simpler only, real cards (A2/A3) | `Dockerfile.simpler.cann9.0` | `simpler-cann9` | run |
+| simpler only, A5 (950 / URMA) | `Dockerfile.simpler.a5.cann9.0` | `simpler-a5` | run |
 | pto-kernels (sim + real) | `Dockerfile.pto-kernels.cann9.0` | `pto-kernels:cann9` | real runs only |
-| pypto-lib models, real cards | `Dockerfile.pypto-lib.cann9.0` | `pypto-lib-hw-native-sys:cann9` | run |
+| pypto-lib models, real cards (A2/A3) | `Dockerfile.pypto-lib.cann9.0` | `pypto-lib-hw-native-sys:cann9` | run |
+| pypto-lib models, A5 | `Dockerfile.pypto-lib.a5.cann9.0` | `pypto-lib-hw-native-sys:a5` | run |
 | HCCL benchmarks | `Dockerfile.pytorch-hccl-tests.cann9.0` | `pytorch-hccl-tests:cann9` | run |
 | personal dev layers | `Dockerfile.{hw-native-sys,simpler}.dev.cann9.0` | `pypto3-dev:cann9`, `simpler-dev:cann9` | run |
 | pypto / simpler / pypto-lib simulation | `Dockerfile.*.sim.ubuntu22.04` | `*:sim` | never |
@@ -48,6 +51,14 @@ Read that block first; the detailed BUILD / RUN / COMMANDS sections follow it.
    mount only `/usr/local/Ascend/driver`. Multi-card / HCCL runs need `--pid=host`.
    Never set `LD_PRELOAD` image-wide or before `task-submit`; scope it to the job
    command (see TASK_QUEUE.md pitfall P1).
+7. **A2/A3 RDMA build headers.** Since simpler PR #3467 the A2/A3 onboard runtime
+   compiles RDMA by default and needs HCCP (`hccp.h`/`hccp_common.h`) + libibverbs
+   headers. The A2/A3 CANN images (`Dockerfile.{hw-native-sys,simpler}.cann9.0`)
+   mirror pypto CI: run `prepare_a2a3_rdma.sh`, stage pinned rdma-core v44.0 headers
+   (`RDMA_CORE_REVISION`/`RDMA_CORE_SHA256`) into `build/ci-rdma`, preserve it during
+   cleanup, and do not apt-install `libibverbs-dev`. A5 files (`*.a5.cann9.0`) use
+   pinned PTO-ISA RDMA headers and need none of this. Keep the pins in sync with
+   `scripts/dockerfile-sync-check.sh`.
 
 ## Where things are
 
@@ -62,4 +73,7 @@ Read that block first; the detailed BUILD / RUN / COMMANDS sections follow it.
 
 Keep its AGENT SUMMARY block accurate (tag, base, pins, verify command, cost), keep the
 RUN/COMMANDS blocks in their direct form (the queue wrapper is documented once, in
-TASK_QUEUE.md), and build it once before committing.
+TASK_QUEUE.md), and build it once before committing. A2/A3 and A5 are separate
+Dockerfiles (`*.cann9.0` vs `*.a5.cann9.0`); only the A2/A3 files carry the HCCP +
+rdma-core staging. Keep in-container rebuild recipes sourcing `build/ci-rdma/env.sh`
+plus `CMAKE_INCLUDE_PATH` where applicable.

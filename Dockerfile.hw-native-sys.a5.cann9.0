@@ -1,0 +1,363 @@
+# syntax=docker/dockerfile:1
+# ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
+# IMAGE:        pypto3-hw-native-sys:a5   (Ascend 950 / A5, CANN 9.3, URMA)
+#               A2/A3/910B uses Dockerfile.hw-native-sys.cann9.0 (tag :cann9)
+# WHAT:         pypto + simpler runtime + pto-isa + ptoas, for real Ascend 950 (a5) runs
+# BASE:         quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12  (default 9.3.0-beta.1, 950)
+# BUILD:        ./scripts/build-npu-images.sh --a5 pypto   (stdin build, no context: see BUILD below)
+# NEEDS NPU:    not to build (needs GitHub only); yes to run device tests
+# PINS:         PYPTO_COMMIT, PTOAS_VERSION (pto-isa auto from runtime/pto_isa.pin);
+#               after a bump run scripts/dockerfile-sync-check.sh
+# VERIFY BUILD: docker run --rm pypto3-hw-native-sys:a5 bash -lc 'python -c "import pypto" && ptoas --version'
+#               (no device flags = touches no card, so no queue needed)
+# COST:         ~9 min on an atlas host with a warm BuildKit cache; 18.6 GB
+# DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
+#
+# ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
+#   (anything with /dev mounted: pytest on a device, npu-smi, torchrun --device npu, ...)
+#   MUST run through the queue: task-submit --device auto ... --run '...'.
+#   The RUN / COMMANDS blocks below show the direct (unqueued) form; keep them,
+#   add the wrapper. See TASK_QUEUE.md (container join + $TASK_DEVICE).
+# ----------------------------------------------------------------------------
+#
+# Standalone PyPTO image for Ascend 950 (A5 / URMA)
+#
+# No local files required — everything is cloned from GitHub at build time.
+# No build context needed; build from any directory.
+#
+# All paths are driven by build args:
+#   CANN_VERSION    (default: 9.3.0-beta.1) — selects base image tag and all cann-* paths
+#   INSTALL_PREFIX  (default: /opt)         — root for pypto, pto-isa, ptoas installs
+#   PYPTO_COMMIT    (default: full SHA of github main) — must exist on github.com/hw-native-sys/pypto
+#                   Use 40-char SHA when pinning an older commit (GitHub fetch rejects short SHAs).
+#   PTO_ISA_COMMIT  (default: auto)         — pto-isa commit; auto-derived from runtime/pto_isa.pin if not set
+#   PTOAS_VERSION   (default: v0.80)        — PTOAS release (must match pypto CI)
+#   BUILD_TARGETS   (default: build_package_a5)
+#                   runtime targets; A5 RDMA/HNS1825 uses pinned PTO-ISA RDMA headers,
+#                   so no HCCP/libibverbs header staging is needed (unlike a2a3).
+#
+# REQUIREMENTS:
+#   - Internet access during build (GitHub)
+#   - Ascend 950 NPUs + host driver at runtime
+#   - CANN 9.3.0-beta.1 or newer on the 950 line: only it ships the A5 AICore
+#     codegen (dav-c310), HcclChannelAcquireWithConfig (URMA provider) and
+#     hcomm's HCOMM_CCU_RES_TYPE_CASC_CNT (A5 CCU registration).
+#
+# SCOPE: real NPU execution on A5 (Ascend 950 / URMA). A2/A3 (Ascend 910B) uses
+#   Dockerfile.hw-native-sys.cann9.0.
+#
+# BUILD (defaults):
+#   docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+#
+# BUILD (custom prefix / pinned pto-isa / different commit):
+#   docker build --build-arg PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07 -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+#
+#
+# OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
+# silently creates a *directory* for a missing file, which breaks the tool
+# that reads it). None are needed for single-device or URMA work; they matter
+# for some driver tooling and HCCL RoCE setups:
+#   -v /usr/local/dcmi:/usr/local/dcmi:ro
+#   -v /etc/hccn.conf:/etc/hccn.conf:ro
+#   -v /etc/ascend_install.info:/etc/ascend_install.info:ro
+#   -v /var/log/npu:/var/log/npu
+# RUN (single-device, NO HCCL):
+#   docker run --rm -it --privileged --ipc=host -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /dev:/dev pypto3-hw-native-sys:a5
+#
+# RUN (multi-device, distributed / HCCL — MUST use --pid=host):
+#   docker run --rm -it --privileged --ipc=host --pid=host --cap-add=SYS_PTRACE --security-opt seccomp=unconfined -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi:ro -v /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro -v /dev:/dev pypto3-hw-native-sys:a5
+#
+#   --pid=host is required: Ascend IPC validates host PIDs, not container PIDs.
+#   See https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md → "Docker runtime: HCCL".
+# COMMANDS INSIDE CONTAINER (copy-paste; defaults: INSTALL_PREFIX=/opt, CANN_VERSION=9.3.0-beta.1):
+#   Device commands are the direct (unqueued) form; on queue hosts wrap with
+#   task-submit (see TASK_QUEUE.md). Multi-device / URMA runs use --pid=host.
+#
+#   cd /opt/pypto
+#   python -c "import pypto; print('pypto ok')"
+#   which ptoas; ptoas --version
+#
+#   # --- A5 URMA / RDMA (pypto CI job: onboard-tests-a5-distributed) ---
+#   python -m pytest tests/st/distributed/test_l3_urma_async.py --platform=a5 --device=0,1 --durations=0 -v
+#
+#   # --- simpler A5 URMA tests ---
+#   cd /opt/pypto/runtime
+#   .claude/skills/onboard-arch-precheck/check.sh a5      # exit 2 = not A5 silicon
+#   mkdir -p outputs/urma/ascend
+#   export ASCEND_PROCESS_LOG_PATH="$PWD/outputs/urma/ascend"
+#   python -m pytest tests/st/a5/tensormap_and_ringbuffer/urma_multi_jetty --platform a5 --device 0,1 --require-pto-isa --pto-session-timeout 1200 -v -s
+#
+#   # --- simpler runtime rebuild (A5 needs no HCCP/rdma-core env) ---
+#   cd /opt/pypto/runtime
+#   pip install --no-build-isolation --config-settings "build.targets=build_package_a5" .
+
+# ARG before FROM: drives the base image tag.
+# This file is the A5 (Ascend 950 / URMA) image: CANN 9.3 on 950 silicon.
+# A2/A3 (910B) images use Dockerfile.hw-native-sys.cann9.0.
+ARG CANN_VERSION=9.3.0-beta.1
+ARG CANN_SOC=950
+FROM quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12
+
+# Re-declare after FROM (ARG scope resets after each FROM).
+ARG CANN_VERSION=9.3.0-beta.1
+ARG CANN_SOC=950
+ARG INSTALL_PREFIX=/opt
+
+# Persist as ENV so all subsequent instructions can reference them.
+ENV CANN_VERSION=${CANN_VERSION} \
+    INSTALL_PREFIX=${INSTALL_PREFIX}
+
+# Derived paths — all other paths flow from these two.
+ENV CANN_HOME=/usr/local/Ascend/cann-${CANN_VERSION}
+ENV PYPTO_DIR=${INSTALL_PREFIX}/pypto \
+    PTO_ISA_DIR=${INSTALL_PREFIX}/pto-isa \
+    PTOAS_DIR=${INSTALL_PREFIX}/ptoas-bin
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# apt cache/lists are BuildKit cache mounts, not image layers — no rm -rf needed.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && \
+    apt-get install -y --no-install-recommends \
+      git curl ca-certificates software-properties-common gnupg \
+      python3.10 python3.10-venv \
+      ccache \
+      build-essential cmake ninja-build pkg-config \
+      graphviz \
+      mpich libmpich-dev \
+      ripgrep fd-find nano \
+      bash-completion gh && \
+    ln -sf "$(command -v fdfind)" /usr/local/bin/fd && \
+    add-apt-repository -y ppa:ubuntu-toolchain-r/test && \
+    apt-get update && \
+    (apt-get install -y --no-install-recommends gcc-15 g++-15 || true) && \
+    if ! command -v g++-15 >/dev/null 2>&1; then \
+      echo "WARNING: g++-15 unavailable; aliasing $(g++ -dumpversion) as g++-15"; \
+      ln -sf "$(command -v g++)" /usr/local/bin/g++-15; \
+    fi && \
+    if ! command -v gcc-15 >/dev/null 2>&1; then \
+      echo "WARNING: gcc-15 unavailable; aliasing $(gcc -dumpversion) as gcc-15"; \
+      ln -sf "$(command -v gcc)" /usr/local/bin/gcc-15; \
+    fi
+
+ENV CC=gcc-15 \
+    CXX=g++-15
+
+# Python build toolchain + test deps. Build inputs (and pytest/pytest-forked,
+# the --forked-compatible pair) are pinned to pypto's build-constraints.txt —
+# the set CI validates — so a rebuild cannot drift into an untested
+# nanobind/cmake release (#2492, #2495) or a pytest that breaks --forked (#3204).
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python3 -m pip install --upgrade pip setuptools wheel && \
+    pip install \
+      "scikit-build-core==1.0.3" \
+      "nanobind==2.15.0" \
+      "ninja==1.13.0" \
+      "cmake==4.4.2"
+
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install \
+      "numpy>=2.0" \
+      "pytest==9.1.1" "pytest-forked==1.7.5" "pytest-xdist==3.8.0" \
+      "pyright==1.1.407" "ruff==0.14.8" "clang-tidy==21.1.0" \
+      "pre-commit==4.5.1"
+
+# torch pinned to CI's TORCH_PIN: unpinned resolves to 2.13, whose bf16 codegen
+# golden comparison fails (see setup-ci-job/action.yml).
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install "torch==2.10.0" --index-url https://download.pytorch.org/whl/cpu
+
+# Clone pypto at the pinned commit (changing PYPTO_COMMIT busts the layer cache automatically).
+# Uses a blobless clone (--filter=blob:none) so any commit SHA can be checked out;
+# GitHub does not allow shallow-fetching arbitrary SHAs directly.
+ARG PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07
+RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto.git "${PYPTO_DIR}" && \
+    if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
+      git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \
+    fi && \
+    git -C "${PYPTO_DIR}" checkout "${PYPTO_COMMIT}" && \
+    for i in 1 2 3; do \
+      git -C "${PYPTO_DIR}" submodule update --init --recursive && break || sleep 5; \
+    done
+
+WORKDIR ${PYPTO_DIR}
+
+# Ensure required third-party sources exist (submodule or fallback clone).
+# simpler is always the runtime submodule — no fallback clone needed.
+RUN if [ ! -f 3rdparty/libbacktrace/configure.ac ]; then \
+      rm -rf 3rdparty/libbacktrace && \
+      git clone --depth 1 \
+        https://github.com/ianlancetaylor/libbacktrace.git 3rdparty/libbacktrace; \
+    fi && \
+    if [ ! -f 3rdparty/msgpack-c/include/msgpack.hpp ]; then \
+      rm -rf 3rdparty/msgpack-c && \
+      git clone --depth 1 --branch cpp_master \
+        https://github.com/msgpack/msgpack-c.git 3rdparty/msgpack-c; \
+    fi && \
+    test -f 3rdparty/libbacktrace/configure.ac && \
+    test -f 3rdparty/msgpack-c/include/msgpack.hpp && \
+    test -f runtime/pyproject.toml
+
+# PTO_ISA_COMMIT defaults to empty — auto-derived from runtime/pto_isa.pin
+# (the single source of truth per pypto CI toolchain job; see PR #1851).
+# Set via --build-arg to pin a specific commit.
+ARG PTO_ISA_COMMIT=
+
+# Install PTO-ISA (required by system tests).
+# If PTO_ISA_COMMIT was not set via --build-arg, derive it from the runtime
+# submodule's runtime/pto_isa.pin (the single source of truth per pypto CI;
+# see toolchain job in .github/workflows/ci.yml and PR #1851).
+RUN if [ -z "${PTO_ISA_COMMIT}" ]; then \
+      PTO_ISA_COMMIT=$(tr -d '[:space:]' < runtime/pto_isa.pin); \
+      if ! printf '%s' "${PTO_ISA_COMMIT}" | grep -qE '^[0-9a-f]{40}$'; then \
+        echo "ERROR: runtime/pto_isa.pin missing or invalid (expected 40-char hex commit)"; exit 1; \
+      fi; \
+      echo "Auto-derived PTO_ISA_COMMIT=${PTO_ISA_COMMIT} from runtime/pto_isa.pin"; \
+    fi && \
+    timeout 60 git clone https://github.com/hw-native-sys/pto-isa.git "${PTO_ISA_DIR}" \
+      || { rm -rf "${PTO_ISA_DIR}"; timeout 300 git clone https://gitcode.com/luohuan40/pto-isa.git "${PTO_ISA_DIR}"; } && \
+    git -C "${PTO_ISA_DIR}" checkout "${PTO_ISA_COMMIT}" && \
+    git -C "${PTO_ISA_DIR}" rev-parse --short HEAD
+
+ENV PTO_ISA_ROOT=${PTO_ISA_DIR}
+
+# Install PTOAS (cp310 manylinux wheel — mirrors pypto CI's toolchain job since
+# PR #2291). The wheel is CPython 3.10-only (cp310 ABI tag), so it is
+# installed into a dedicated python3.10 venv; the base image is Python 3.12.
+#
+# PYTHONPATH must be scrubbed for every call into this venv. CANN 9.2.0-950
+# ships its own ptoas (0.65) in ascend-toolkit/latest/python/site-packages, and
+# the base image puts that directory on PYTHONPATH — ahead of the venv's own
+# site-packages, so `import ptoas` resolves to CANN's copy, not the pinned
+# wheel. CANN's copy then tries to build its native core on import and dies on
+# the missing /usr/include/python3.10/Python.h. CANN 9.0.0-910b ships no ptoas,
+# which is why this only bites the 950 (A5) base image.
+#
+# The scrub lives inside bin/ptoas, so PTOAS_ROOT consumers — pypto's codegen
+# included — get the pinned assembler by default and no caller has to manage
+# PYTHONPATH itself. It must stay at run time as well: the base image's
+# ENTRYPOINT re-prepends CANN's directories on every `docker run`, so ENV order
+# alone cannot win (the same problem the purelib symlink solves for
+# `import pypto` further down).
+#
+# Deleting CANN's bundled ptoas — the way pip removes CANN's conflicting pypto
+# distribution below — is NOT an option here: CANN's own ptodsl and TileOps/a5
+# import it (verified in cann-9.2.0/python/site-packages). It also cannot be
+# replaced by the pinned wheel, which is cp310-only while the image's python is
+# 3.12; that ABI gap is why PTOAS lives in a venv at all. So CANN's copy stays
+# for CANN's consumers, and ours wins for ours.
+ARG PTOAS_VERSION=v0.80
+ARG PTOAS_SHA256_X86_64=6de40a7559b5115f39561c998609d489b9b2b0b285b8320dbf6712a90605425f
+ARG PTOAS_SHA256_AARCH64=cb67e0fbf1ad3f09d1c1cdc906b8ac08807a18dcf356b320abd522741acbfae2
+RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m).whl" && \
+    case "$(uname -m)" in \
+      x86_64) PTOAS_SHA256="${PTOAS_SHA256_X86_64}" ;; \
+      aarch64) PTOAS_SHA256="${PTOAS_SHA256_AARCH64}" ;; \
+      *) echo "unsupported architecture: $(uname -m)"; exit 1 ;; \
+    esac && \
+    curl --fail --location --retry 3 --retry-all-errors \
+      "https://github.com/hw-native-sys/PTOAS/releases/download/${PTOAS_VERSION}/${PTOAS_WHEEL}" \
+      -o "/tmp/${PTOAS_WHEEL}" && \
+    echo "${PTOAS_SHA256}  /tmp/${PTOAS_WHEEL}" | sha256sum -c - && \
+    python3.10 -m venv "${PTOAS_DIR}" && \
+    env -u PYTHONPATH "${PTOAS_DIR}/bin/python" -m pip install "/tmp/${PTOAS_WHEEL}" && \
+    mv "${PTOAS_DIR}/bin/ptoas" "${PTOAS_DIR}/bin/ptoas-venv" && \
+    printf '#!/bin/bash\nexec env -u PYTHONPATH %s/bin/ptoas-venv "$@"\n' "${PTOAS_DIR}" \
+      > "${PTOAS_DIR}/bin/ptoas" && \
+    chmod +x "${PTOAS_DIR}/bin/ptoas" && \
+    "${PTOAS_DIR}/bin/ptoas" --version && \
+    rm -f "/tmp/${PTOAS_WHEEL}"
+
+# Build simpler runtime extension for A5. A5 RDMA/HNS1825 uses pinned PTO-ISA
+# RDMA headers; no HCCP/libibverbs header staging is needed (that is an a2a3
+# onboard requirement handled in Dockerfile.hw-native-sys.cann9.0).
+ARG BUILD_TARGETS="build_package_a5"
+RUN --mount=type=cache,target=/root/.cache/pip \
+    rm -rf ./runtime/build && \
+    pip install --no-build-isolation \
+      --config-settings "build.targets=${BUILD_TARGETS}" ./runtime
+
+# Build and install pypto.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --no-build-isolation -v ".[dev]"
+
+# Remove set_env.sh auto-sourcing from ALL system/user startup files.
+# The Ascend base image injects these hooks; they take 10–30s and break VS Code attach.
+# All required env vars are set via ENV below; source manually when needed.
+RUN for f in /etc/profile /etc/bash.bashrc /root/.profile /root/.bashrc /root/.bash_profile; do \
+      [ -f "$f" ] && sed -i '/set_env\.sh/d' "$f" || true; \
+    done && \
+    for f in /etc/profile.d/*.sh; do \
+      [ -f "$f" ] && sed -i '/set_env\.sh/d' "$f" || true; \
+    done
+
+# Unset PTO2_RING_* if the host leaked them in — CI does the same before HCCL pytest.
+RUN echo "unset PTO2_RING_HEAP PTO2_RING_TASK_WINDOW PTO2_RING_DEP_POOL 2>/dev/null || true" >> /etc/bash.bashrc
+
+# CANN lays its runtime libs under an arch-specific dir (x86_64-linux / aarch64-linux).
+# Pin a stable alias so ENV/docs below need no arch branching.
+RUN ln -sfn "${CANN_HOME}/$(uname -m)-linux" "${CANN_HOME}/arch-linux" \
+    && test -d "${CANN_HOME}/arch-linux/lib64"
+
+# HCCL preload helper — a function, not an exported var, so it is a no-op
+# until explicitly called (safe under VS Code's userEnvProbe). See the
+# LD_PRELOAD comment further below for why it isn't exported image-wide.
+RUN echo 'hccl-preload() { export LD_PRELOAD="${CANN_HOME}/arch-linux/lib64/libhccl.so"; echo "LD_PRELOAD set for this shell: $LD_PRELOAD"; }' >> /etc/bash.bashrc
+
+ENV ASCEND_HOME_PATH=${CANN_HOME} \
+    PTO_TILE_LIB_CODE_PATH=${CANN_HOME} \
+    ASCEND_OPP_PATH=/usr/local/Ascend/ascend-toolkit/latest/opp \
+    MPI_HOME=/usr \
+    PTOAS_ROOT=${PTOAS_DIR} \
+    SIMPLER_ROOT=${PYPTO_DIR}/runtime \
+    PTO_ISA_ROOT=${PTO_ISA_DIR}
+ENV LD_LIBRARY_PATH=/usr/local/Ascend/driver/lib64/driver:${CANN_HOME}/arch-linux/lib64:/usr/local/Ascend/ascend-toolkit/latest/lib64:${LD_LIBRARY_PATH:-}
+
+# Preload libhccl.so so host_runtime.so's WEAK HCCL symbols resolve at load time.
+# Without this, HcclGetRootInfo et al. → NULL → SIGSEGV on comm_init.
+# See https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md → "Docker runtime: HCCL".
+#
+# run-side: the container MUST be started with --pid=host for HCCL.
+# See https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md → "Docker runtime: HCCL".
+RUN test -f "${CANN_HOME}/arch-linux/lib64/libhccl.so" \
+    || (echo "ERROR: libhccl.so missing at ${CANN_HOME}/arch-linux/lib64/libhccl.so" \
+        && ls -la "${CANN_HOME}/arch-linux/lib64/" | grep -i hccl \
+        && exit 1)
+# LD_PRELOAD is NOT set automatically — setting it image-wide (ENV or bashrc) injects
+# libhccl.so into every process including VS Code server → hang on attach.
+# Before running HCCL tests, set it in your shell:
+#   export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so
+# Without it, weak HCCL symbols in host_runtime.so stay NULL → SIGSEGV on comm_init.
+
+# VS Code's userEnvProbe: if it ever captures LD_PRELOAD and injects it into the server,
+# override per-container via ~/.devcontainer/devcontainer.json: {"userEnvProbe": "none"}
+
+# Append (never prepend) the PTOAS venv: its bin/ holds the cp310 python3/pip
+# pair created for the ptoas wheel, which would shadow the system Python 3.12
+# that pypto, scikit-build-core, and pytest live in. pypto resolves `ptoas` via
+# PTOAS_ROOT, so PATH order does not affect codegen.
+ENV PATH=${PATH}:${PTOAS_DIR}/bin
+
+# CANN 9.2.0-beta.1 ships a `pypto` distribution (0.2.1, pybind11-based,
+# unrelated to this project; it also owns pypto_pro/) in its
+# python/site-packages. Installing this project's pypto below makes pip
+# uninstall that name conflict, which is what ultimately keeps `import pypto`
+# ours: the CANN base image's ENTRYPOINT re-prepends CANN's directories to
+# PYTHONPATH on every `docker run`, so ENV order alone cannot win. The purelib
+# symlink is kept and placed first for direct Python launches and to mirror
+# pypto CI's activate.sh; CANN's te/tbe/... still resolve from its own dirs.
+# Note that CANN's pypto_pro (same distribution) is removed as a consequence.
+RUN SITE="$(python3 -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')" && \
+    test -n "$SITE" && \
+    mkdir -p /opt/python-site && \
+    ln -sfn "$SITE" /opt/python-site/site
+
+ENV PYTHONPATH=/opt/python-site/site:${PYPTO_DIR}/runtime/python:${PYPTO_DIR}/runtime/examples/scripts
+ENV PYTHONPATH=${PYTHONPATH}:${CANN_HOME}/python/site-packages:${CANN_HOME}/opp/built-in/op_impl/ai_core/tbe
+ENV PYTHONPATH=${PYTHONPATH}:/usr/local/Ascend/ascend-toolkit/latest/python/site-packages:/usr/local/Ascend/ascend-toolkit/latest/opp/built-in/op_impl/ai_core/tbe
+
+WORKDIR ${PYPTO_DIR}
+CMD ["bash"]
