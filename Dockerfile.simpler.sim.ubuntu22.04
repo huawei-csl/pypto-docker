@@ -27,8 +27,8 @@
 #
 # BUILD (pinned commits):
 #   docker build \
-#     --build-arg SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a \
-#     --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
+#     --build-arg SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c \
+#     --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
 #     -t simpler-hw-native-sys:sim \
 #     -f Dockerfile.simpler.sim.ubuntu22.04 .
 #
@@ -131,7 +131,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
       torch --index-url https://download.pytorch.org/whl/cpu
 
-ARG SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a
+ARG SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c
 
 # Clone simpler at a pinned commit (blobless clone supports arbitrary SHAs).
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/simpler.git "${SIMPLER_DIR}" && \

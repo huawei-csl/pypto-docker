@@ -47,10 +47,10 @@ Task starts
 
 | Dockerfile | What it builds | Build command | Needs NPU? |
 |-----------|---------------|---------------|------------|
-| `Dockerfile.hw-native-sys.cann9.0` | pypto + simpler + pto-isa + ptoas (A2/A3 910B; stages HCCP + rdma-core headers) | `docker build -t img - < Dockerfile...` | Yes (a2a3) |
-| `Dockerfile.hw-native-sys.a5.cann9.0` | pypto + simpler + pto-isa + ptoas (A5 950 / URMA; no HCCP staging) | `docker build -t img - < Dockerfile...` | Yes (a5) |
-| `Dockerfile.simpler.cann9.0` | simpler + pto-isa only (A2/A3 910B; stages HCCP + rdma-core headers) | `docker build -t img - < Dockerfile...` | Yes (a2a3) |
-| `Dockerfile.simpler.a5.cann9.0` | simpler + pto-isa only (A5 950 / URMA; no HCCP staging) | `docker build -t img - < Dockerfile...` | Yes (a5) |
+| `Dockerfile.hw-native-sys.cann9.0` | pypto + simpler + pto-isa + ptoas (A2/A3 910B) | `docker build -t img - < Dockerfile...` | Yes (a2a3) |
+| `Dockerfile.hw-native-sys.a5.cann9.0` | pypto + simpler + pto-isa + ptoas (A5 950 / URMA) | `docker build -t img - < Dockerfile...` | Yes (a5) |
+| `Dockerfile.simpler.cann9.0` | simpler + pto-isa only (A2/A3 910B) | `docker build -t img - < Dockerfile...` | Yes (a2a3) |
+| `Dockerfile.simpler.a5.cann9.0` | simpler + pto-isa only (A5 950 / URMA) | `docker build -t img - < Dockerfile...` | Yes (a5) |
 | `Dockerfile.hw-native-sys.sim.ubuntu22.04` | pypto + pto-isa (sim mode) | `docker build -t img -f Dockerfile... .` | No |
 | `Dockerfile.simpler.sim.ubuntu22.04` | simpler + pto-isa (sim mode) | `docker build -t img -f Dockerfile... .` | No |
 | `Dockerfile.pypto-lib.sim.ubuntu22.04` | pypto-lib on top of `pypto3-hw-native-sys:sim` | `docker build -t img -f Dockerfile... .` | No |
@@ -114,8 +114,8 @@ Each Dockerfile pins specific external versions. When asked to update one, run t
 | 5 | Test commands in header comment match pypto CI? | Compare `.github/workflows/ci-full.yml` PR jobs and the declarative suite registry `tests/ci/suites.py` (`ci.yml` is generated lint) with the Dockerfile comment header. Note the current split: `system-tests` (shard A + isolated) / `system-tests-direct` (shard B + torch-npu), `--enable-chip-swimlane` (not `--enable-l2-swimlane`), and `--dump-args` (not `--dump-tensor`) | Update test command cheatsheet in header comment |
 | 6 | `3rdparty` fallback clones match `pypto/.gitmodules`? | `git -C /path/to/pypto show origin/main:.gitmodules` vs the fallback `git clone` URLs/branches in the Dockerfile | Update the fallback URL/branch — see "Third-party fallback" pattern |
 
-| 7 | A2/A3 RDMA header staging matches pypto CI? | Compare `RDMA_CORE_REVISION` / `RDMA_CORE_SHA256` in this file with `pypto/.github/actions/setup-ci-job/action.yml` (`rdma_revision` / `rdma_sha256`; also checked by `scripts/dockerfile-sync-check.sh`); ensure `prepare_a2a3_rdma.sh` runs only when `BUILD_TARGETS` contains `build_package_a2a3`; `build/ci-rdma` survives cleanup; no apt `libibverbs-dev` | Mirror the upstream pin and staging block; HCCP headers come from `runtime/tools/ci/prepare_a2a3_rdma.sh` (hicann/hcomm) |
-| 8 | A5 file kept free of a2a3-only staging? | `grep -E 'prepare_a2a3_rdma\|RDMA_CORE' Dockerfile.hw-native-sys.a5.cann9.0` — must be empty | A5 uses pinned PTO-ISA RDMA/HNS1825 headers; keep a2a3 staging only in the a2a3 file |
+| 7 | External RDMA header staging kept out? | `grep -E 'prepare_a2a3_rdma\|RDMA_CORE\|ci-rdma' Dockerfile.hw-native-sys.cann9.0` — must be empty | Current simpler/PTO-ISA use no external HCCP or libibverbs headers; do not reintroduce staging |
+| 8 | A5 file kept free of RDMA staging? | `grep -E 'prepare_a2a3_rdma\|RDMA_CORE\|ci-rdma' Dockerfile.hw-native-sys.a5.cann9.0` — must be empty | A5 uses pinned PTO-ISA RDMA/HNS1825 headers; no image stages external headers |
 
 **PTOAS versions are not monotonic.** `versions.env` can move *backwards*: pypto bumped to v0.50 (#2076) then reverted to v0.48 (#2138) because that ptoas build was buggy. Always take the version from `versions.env` at the pypto commit you pin — never carry forward a higher number just because you set it last time, and never bump ahead of `versions.env` even when newer PTOAS releases exist.
 
@@ -153,8 +153,8 @@ The wheel's C++ extensions require **`GLIBCXX_3.4.29`** (`strings ptoas/_core*.s
 | 4 | `set_env.sh` stripped, not re-added to bashrc? | `grep set_env Dockerfile.simpler.cann9.0` — strip `RUN` only, no bashrc append | Align with hw-native-sys pattern |
 | 5 | Build-input floor changed in simpler's pyproject? | `grep -oP '"nanobind\K[^"]+' simpler/pyproject.toml` vs the `nanobind` line; same for `cmake>=` (both checked by `scripts/dockerfile-sync-check.sh`) | Mirror them — currently `nanobind>=2.0.0,<3`: 3.x requires Python >= 3.10 in its cmake, simpler supports >= 3.9; and `cmake>=3.20` |
 | 6 | Simpler build target matches CI? | CI's sim jobs pass `--config-settings=build.targets=build_package_{a2a3sim,a5sim,sim}`; the onboard a2a3 jobs use `build_package_a2a3` | Mirror the target (the sim image uses `build_package_sim` for both simulators; the onboard image uses `build_package_a2a3`) |
-| 7 | A2/A3 RDMA header staging matches upstream CI? | Compare `RDMA_CORE_REVISION` / `RDMA_CORE_SHA256` with pypto CI `setup-ci-job` (sync-check); `tools/ci/prepare_a2a3_rdma.sh` reads `hcomm.pin`; `build/ci-rdma` preserved during cleanup; no apt `libibverbs-dev` | Mirror the pinned rdma-core v44.0 staging; never `rm -rf ./build` when `ci-rdma` exists |
-| 8 | A5 file kept free of a2a3-only staging? | `grep -E 'prepare_a2a3_rdma\|RDMA_CORE' Dockerfile.simpler.a5.cann9.0` — must be empty | A5 uses pinned PTO-ISA RDMA/HNS1825 headers |
+| 7 | External RDMA header staging kept out? | `grep -E 'prepare_a2a3_rdma\|RDMA_CORE\|ci-rdma' Dockerfile.simpler.cann9.0` — must be empty | Current simpler/PTO-ISA use no external HCCP or libibverbs headers; do not reintroduce staging |
+| 8 | A5 file kept free of RDMA staging? | `grep -E 'prepare_a2a3_rdma\|RDMA_CORE\|ci-rdma' Dockerfile.simpler.a5.cann9.0` — must be empty | A5 uses pinned PTO-ISA RDMA/HNS1825 headers; no image stages external headers |
 
 Note: No PTOAS or pypto dependencies — simpler-only image.
 
@@ -200,7 +200,7 @@ Note: Pass-through image — no new build steps beyond `git clone pypto-lib`. Al
 | 5 | `set_env.sh` not re-sourced? | Inherited from base image — already stripped there. If base image pattern changes, verify this image doesn't re-add it | Align with base image pattern |
 
 Note: Pass-through image — no new build steps beyond `git clone pypto-lib`. All toolchain and HCCL env comes from the base image. HCCL collectives need `export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so` before running multi-card examples.
-`Dockerfile.pypto-lib.a5.cann9.0` is the A5 counterpart on `pypto3-hw-native-sys:a5`; same checks, A5 base. Neither pypto-lib file stages HCCP/rdma-core headers (thin layers, base images already built).
+`Dockerfile.pypto-lib.a5.cann9.0` is the A5 counterpart on `pypto3-hw-native-sys:a5`; same checks, A5 base. Neither pypto-lib file stages RDMA headers (thin layers, base images already built).
 
 ### `Dockerfile.pytorch-hccl-tests.cann9.0` — HCCL benchmarks only
 
@@ -265,7 +265,7 @@ echo "=== pypto origin/main ===" && git -C /tmp/pypto rev-parse --short HEAD
 echo "=== simpler origin/main ===" && git -C /tmp/simpler rev-parse --short HEAD
 echo "=== pypto-lib origin/main ===" && git -C /tmp/pypto-lib rev-parse --short HEAD
 echo "=== pytorch-hccl-tests origin/master ===" && git -C /tmp/pytorch-hccl-tests rev-parse --short HEAD
-echo "=== Current ARG SHAs ===" && rg '^ARG.*COMMIT=' Dockerfile.* && rg '^ARG (PTOAS|RDMA_CORE)' Dockerfile.hw-native-sys*.cann9.0 Dockerfile.hw-native-sys.sim.ubuntu22.04
+echo "=== Current ARG SHAs ===" && rg '^ARG.*COMMIT=' Dockerfile.* && rg '^ARG PTOAS' Dockerfile.hw-native-sys*.cann9.0 Dockerfile.hw-native-sys.sim.ubuntu22.04
 echo "=== pto-isa (pypto pin) ===" && cat /tmp/pypto/runtime/pto_isa.pin 2>/dev/null || echo 'N/A'
 echo "=== pto-isa (simpler pin) ===" && cat /tmp/simpler/pto_isa.pin
 echo "=== PTOAS (toolchain/versions.env) ===" && grep -E '^(PTOAS_VERSION|PTOAS_SHA256)' /tmp/pypto/toolchain/versions.env
@@ -325,9 +325,6 @@ ENV PYTHONPATH=${PYTHONPATH}:/usr/local/Ascend/.../opp/...
 [ ] 3. Install PTOAS cp310 wheel into a python3.10 venv (needed by pypto tests; NOT needed by simpler-only)
 [ ] 4. pip install scikit-build-core nanobind cmake ninja
 [ ] 5. pip install numpy, pinned pytest/pytest-forked (build-constraints.txt), pin torch to CI's TORCH_PIN
-[ ] 5a. A2/A3 only: run prepare_a2a3_rdma.sh (HCCP from hicann/hcomm) + stage pinned rdma-core v44.0 headers
-         under build/ci-rdma/include, source build/ci-rdma/env.sh and export CMAKE_INCLUDE_PATH;
-         never delete build/ci-rdma in cleanup. A5/sim skip this step.
 [ ] 6. pip install --no-build-isolation ./runtime   ← simpler MUST be built before pypto
 [ ] 7. pip install --no-build-isolation .[dev]       ← depends on simpler.task_interface
 ```
@@ -501,8 +498,6 @@ Error message contains...
 ├─ "No module named 'scikit_build_core'" on `pip install -e` → bare pip is the ptoas venv pip (cp310) → use `python3.12 -m pip`
 ├─ "custom op ... unknown"          → PTOAS too old → update PTOAS_VERSION
 ├─ "HCOMM_CCU_RES_TYPE_CASC_CNT ... not declared" → A5 build on CANN < 9.3.0 → use 950 + 9.3.0-beta.1
-├─ "A2/A3 RDMA requires hccp.h and hccp_common.h" → env.sh not sourced / build/ci-rdma wiped → source build/ci-rdma/env.sh, don't rm -rf build
-├─ "A2/A3 RDMA requires infiniband/verbs.h" → rdma-core headers missing / CMAKE_INCLUDE_PATH not exported
 ├─ "libhccl.so missing at .../aarch64-linux" → hardcoded arch dir → use ${CANN_HOME}/arch-linux
 ├─ "Python.h not found" from ptoas on import → CANN's own ptoas shadows the pinned venv → scrub PYTHONPATH
 ├─ "cannot import name ..." from site-packages after checkout → non-editable copy shadows -e → issue_pytorch_hccl_tests
@@ -526,10 +521,6 @@ Error message contains...
 | `ImportError: cannot import name 'X'` from `site-packages/...` after `git checkout` | Non-editable `pip install .` copy shadows `pip install -e .` | `pip uninstall -y <pkg> && pip install -e .`; verify `python -c "import <pkg> as p; print(p.__file__)"` is under the repo, not site-packages → `issue_pytorch_hccl_tests.md` |
 | `ModuleNotFoundError: No module named 'scikit_build_core'` on `pip install --no-build-isolation -e .` in the NPU image | Bare `pip`/`python3` resolve to the **PTOAS venv** (cp310, wheel only), not the system Python that holds pypto's build toolchain | Use `python3.12 -m pip install --no-build-isolation -e .`, or de-shadow the shell: `export PATH=$(echo "$PATH" \| tr ':' '\n' \| grep -v '^/opt/ptoas-bin' \| paste -sd: -)`. Current images append `${PTOAS_DIR}/bin` instead of prepending it |
 | `WORLD_SIZE=N make ...` runs wrong rank count | Makefile `export VAR = n` shadows env prefix | Pass as make arg (`make t VAR=n`) or `make -e`; fix Makefile to `VAR ?= n` → `issue_pytorch_hccl_tests.md` |
-| `A2/A3 RDMA requires hccp.h and hccp_common.h. Set PTO_HCCP_INCLUDE_DIR...` during a2a3 configure | Either the HCCP prep wasn't run or `build/ci-rdma/env.sh` wasn't sourced — or a manual `rm -rf build` deleted `build/ci-rdma` | Run `bash runtime/tools/ci/prepare_a2a3_rdma.sh` (or `tools/ci/...` in standalone simpler), then `. <repo>/build/ci-rdma/env.sh` before `pip install`; preserve `build/ci-rdma` in cleanups. The script fetches `hicann/hcomm` and requires `hccp_common.h` beside `hccp.h` |
-| `A2/A3 RDMA requires infiniband/verbs.h` during a2a3 configure | The pinned rdma-core v44.0 headers weren't staged, or `CMAKE_INCLUDE_PATH` doesn't include their dir | Stage `verbs.h`, `verbs_api.h`, `ib_user_ioctl_verbs.h`, `ib_user_verbs.h` under `<repo>/build/ci-rdma/include` (sha256-checked rdma-core archive) and `export CMAKE_INCLUDE_PATH=<repo>/build/ci-rdma/include`; do not install distro `libibverbs-dev` instead |
-| `expected exactly one hccp.h in HCOMM` / `prepare_a2a3_rdma.sh` missing | Checkout predates simpler PR #3467 / its HCCP helper, or upstream HCOMM reorganized `hccp.h` | Use a pinned PYPTO/SIMPLER commit with `tools/ci/prepare_a2a3_rdma.sh`; do not add a second fetch path |
-| `rdma-core` sha256 mismatch / codeload fetch failure | Upstream pin changed or network/proxy issue | Update `RDMA_CORE_REVISION` / `RDMA_CORE_SHA256` from pypto `setup-ci-job` and re-run `scripts/dockerfile-sync-check.sh` |
 | `'HCOMM_CCU_RES_TYPE_CASC_CNT' was not declared in this scope` building `build_package_a5` | CANN older than the 9.3.0 line. The enumerator arrives in hcomm `2b5d32c30`, in no release tag up to `v9.2.0`; `cann:9.2.0-950`'s `ccu_res_defs.h` stops at `HCOMM_CCU_RES_TYPE_INSTRUCTION = 6`, while simpler's `ccu_domain_registration_hcomm.cpp:94` reads `CASC_CNT` (PR #2986) | Build on `cann:9.3.0-beta.1-950-*` — i.e. `./scripts/build-npu-images.sh --a5`, whose defaults encode this. Nothing checks it at configure time, so the failure is always at compile |
 | `RuntimeError: Python development headers not found (expected /usr/include/python3.10/Python.h)` from `ptoas --version` | CANN 9.2+/9.3 ship their **own** ptoas (0.65 / 0.69) in `ascend-toolkit/latest/python/site-packages`, and the base image puts that dir on `PYTHONPATH`, which precedes the venv's own site-packages. The pinned 0.74 wheel is shadowed, and CANN's copy tries to build its native core on import | Scrub `PYTHONPATH` for the venv — `${PTOAS_DIR}/bin/ptoas` is a wrapper doing exactly that. Do **not** install `python3.10-dev`: that "fixes" the build by shipping the wrong, unpinned assembler. CANN's copy cannot simply be deleted — its own `ptodsl` and `TileOps/a5` import it |
 | `alloc_domain: initialization failed with code -4` on a URMA test; no reason in the test output | URMA needs UB links between cards. `npu-smi info -t topo` showing only `PIX`/`PHB` (plus no `/dev/ub*` and no `ubcore`/`uburma` modules) means a PCIe-only board with no UB fabric | Not fixable from this repo — use an A5 host with UB. The real reason is in `$ASCEND_PROCESS_LOG_PATH/debug/plog` (`no UBC_TP/CTP link to peer=N`); pto-isa logs there unless `PTO_ISA_SLOG_PRINT_TO_STDOUT=1`, which is **not** the same as `ASCEND_SLOG_PRINT_TO_STDOUT`. `PTO_URMA_PEER_ROUTE=uplink` helps only where UB uplink ports exist |

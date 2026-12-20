@@ -56,8 +56,7 @@ pypto-lib / pytorch-hccl-tests stack on Ascend 910B (CANN images) and x86_64 sim
 - No local source checkout is required.
 - Build works from any directory using stdin input.
 - Repositories (`pypto`, `pto-isa`) are cloned during build.
-- Key behavior is controlled via build args (`CANN_VERSION`, `INSTALL_PREFIX`, `PYPTO_COMMIT`, `PTO_ISA_COMMIT`, `BUILD_TARGETS`, `RDMA_CORE_REVISION`, `RDMA_CORE_SHA256`).
-- A2/A3 builds stage HCCP + rdma-core headers (see "A2/A3 RDMA headers" under Build Requirements).
+- Key behavior is controlled via build args (`CANN_VERSION`, `INSTALL_PREFIX`, `PYPTO_COMMIT`, `PTO_ISA_COMMIT`, `BUILD_TARGETS`).
 
 > **Running on real NPUs?** Every NPU host (`hng-atlas01` / `02` / `03`) runs the card queue.
 > Read [TASK_QUEUE.md](TASK_QUEUE.md) first — every card-touching command, including tests
@@ -70,34 +69,6 @@ pinned-commit bump (`PYPTO_COMMIT`, `SIMPLER_COMMIT`, ...) doesn't force a
 full re-download of unchanged dependencies. Docker 23+ enables BuildKit by
 default for `docker build`; on older installs, `export DOCKER_BUILDKIT=1`
 first (the `scripts/build-*.sh` wrappers already do this).
-
-### A2/A3 RDMA headers (HCCP + rdma-core)
-
-simpler compiles its SDMA+RDMA providers by default on A2/A3 (simpler PR #3467), so
-the a2a3 onboard CMake requires `hccp.h`/`hccp_common.h` (via `PTO_HCCP_INCLUDE_DIR`)
-and `infiniband/verbs.h` even for SDMA-only workloads. Following pypto / pypto-lib CI,
-the A2/A3 images (`Dockerfile.hw-native-sys.cann9.0`, `Dockerfile.simpler.cann9.0`):
-
-- run the repo's `prepare_a2a3_rdma.sh` to fetch HCCP headers from `hicann/hcomm`
-  (simpler reads `hcomm.pin`; pypto's pinned runtime still follows hcomm's default
-  branch HEAD, matching pypto CI's temporary state)
-- stage headers from the pinned rdma-core v44.0 archive (`RDMA_CORE_REVISION` /
-  `RDMA_CORE_SHA256`, verified by `scripts/dockerfile-sync-check.sh`) under
-  `build/ci-rdma/include`, rather than relying on a distro `libibverbs-dev` package
-- preserve `build/ci-rdma` when cleaning the build directory (runtime symbols come
-  from the installed CANN libraries; only the headers are staged)
-
-The A5 images (`*.a5.cann9.0`) use the pinned PTO-ISA RDMA/HNS1825 headers and stage
-none of this; simulation images need none either. If you rebuild the simpler runtime
-inside an A2/A3 container, source the generated env file and keep `build/ci-rdma`:
-
-```bash
-# pypto image: cd /opt/pypto/runtime; standalone simpler image: cd /opt/simpler
-. /opt/pypto/runtime/build/ci-rdma/env.sh
-export CMAKE_INCLUDE_PATH="/opt/pypto/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
-pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .
-# standalone simpler: . /opt/simpler/build/ci-rdma/env.sh, include dir /opt/simpler/build/ci-rdma/include
-```
 
 ## Build Commands
 
@@ -153,8 +124,8 @@ Build standalone hw-native-sys image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07 \
-  --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
+  --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b \
+  --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
   -t pypto3-hw-native-sys:cann9 \
   - < Dockerfile.hw-native-sys.cann9.0
 ```
@@ -178,8 +149,8 @@ Build standalone simpler image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a \
-  --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
+  --build-arg SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c \
+  --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
   -t simpler-cann9 \
   - < Dockerfile.simpler.cann9.0
 ```
@@ -199,14 +170,14 @@ docker build \
   - < Dockerfile.pytorch-hccl-tests.cann9.0
 ```
 
-> **CI-aligned CANN-image defaults (2026-12-15):** pypto `dc30eba1`, PTOAS `v0.80`,
-> pto-isa `b226bae3` (both runtimes), simpler `126c565d`, pto-kernels `d033539a`
+> **CI-aligned CANN-image defaults (2026-12-20):** pypto `d78d9fed`, PTOAS `v0.80`,
+> pto-isa `0beeffdd` (both runtimes), simpler `a8e2a4e5`, pto-kernels `c5bddbd8`
 > (CANN 9.2.1); CANN 9.0.0 by default, CANN 9.2.0-beta.1 for the `:cann9.2`
 > images. The pypto can/sim images derive pto-isa from the pinned runtime's
 > `pto_isa.pin`, mirroring the pypto `toolchain` job.
 >
 > The **simulation** images (`*.sim.ubuntu22.04`) use the same validated PyPTO and
-> simpler pins as the CANN images (`dc30eba1` / `126c565d`); their pto-isa pins
+> simpler pins as the CANN images (`d78d9fed` / `a8e2a4e5`); their pto-isa pins
 > are auto-derived from those checkouts.
 
 Build standalone local simulation image (no NPU required):
@@ -218,7 +189,7 @@ docker build -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu2
 Build standalone local simulation image (pinned commits):
 
 ```bash
-docker build --build-arg PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07 --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
+docker build --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
 ```
 
 Build standalone simpler simulation image (no NPU, no pypto):
@@ -231,8 +202,8 @@ Build standalone simpler simulation image (pinned commits):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=126c565d86c06f91279b65dc96a92e0b30f4d15a \
-  --build-arg PTO_ISA_COMMIT=b226bae3f4908b808f460882563df14c4d11b01f \
+  --build-arg SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c \
+  --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
   -t simpler-hw-native-sys:sim \
   -f Dockerfile.simpler.sim.ubuntu22.04 .
 ```
@@ -248,7 +219,7 @@ Build pypto-lib simulation image (custom pypto-lib commit):
 
 ```bash
 docker build \
-  --build-arg PYPTO_LIB_COMMIT=260a29d365c7b5251d3cb7e343cedd850bbbe57a \
+  --build-arg PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218 \
   -t pypto-lib-hw-native-sys:sim \
   -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 ```
@@ -712,8 +683,8 @@ Build the A5 images (see the base-image table above for why 9.3 is the default):
 `--a5` selects `Dockerfile.hw-native-sys.a5.cann9.0` / `Dockerfile.simpler.a5.cann9.0`
 whose defaults are `CANN_VERSION=9.3.0-beta.1`, `CANN_SOC=950` and
 `BUILD_TARGETS=build_package_a5`, tagging `pypto3-hw-native-sys:a5` /
-`simpler-a5`. These images build **only** a5 — not a2a3 — and need no HCCP /
-libibverbs headers (A5 RDMA/HNS1825 uses the pinned PTO-ISA RDMA headers).
+`simpler-a5`. These images build **only** a5 — not a2a3. A5 RDMA/HNS1825 uses the
+pinned PTO-ISA RDMA headers rather than external HCCP / libibverbs headers.
 `pto-kernels` has no A5 variant and is skipped. Any env var still overrides the
 defaults. The equivalent direct builds:
 
@@ -771,10 +742,9 @@ external Clos network. A PCIe chassis of Ascend950PR add-in cards is a
 different product and has no UB fabric.
 
 Device counts: `urma_multi_jetty` needs 2, `urma_concurrent_senders` and
-`urma_deferred_completion` need 3. URMA and the A5 RDMA/HNS1825 provider are
-compiled in by default (simpler PR #3467 also made A2/A3 RDMA compile-by-default;
-the A2/A3 images stage its HCCP + rdma-core headers at build time, while A5 uses
-the pinned PTO-ISA RDMA headers baked into the image), so no extra env is required.
+`urma_deferred_completion` need 3. URMA and the RDMA providers are compiled in by
+default. A5 uses the pinned PTO-ISA RDMA headers baked into the image; the A2/A3
+build needs no external RDMA header staging, so no extra env is required.
 `LD_PRELOAD` is **not** needed — that is the HCCL-collectives path, not URMA.
 
 **Check the interconnect first — URMA needs UB links between cards.** This is a

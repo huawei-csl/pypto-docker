@@ -34,7 +34,7 @@
 #   PTOAS_VERSION   (default: v0.80)        — PTOAS release (must match pypto CI)
 #   BUILD_TARGETS   (default: build_package_a5)
 #                   runtime targets; A5 RDMA/HNS1825 uses pinned PTO-ISA RDMA headers,
-#                   so no HCCP/libibverbs header staging is needed (unlike a2a3).
+#                   so no external HCCP/libibverbs header staging is needed.
 #
 # REQUIREMENTS:
 #   - Internet access during build (GitHub)
@@ -50,7 +50,7 @@
 #   docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
 #
 # BUILD (custom prefix / pinned pto-isa / different commit):
-#   docker build --build-arg PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07 -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+#   docker build --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
 #
 #
 # OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
@@ -87,7 +87,7 @@
 #   export ASCEND_PROCESS_LOG_PATH="$PWD/outputs/urma/ascend"
 #   python -m pytest tests/st/a5/tensormap_and_ringbuffer/urma_multi_jetty --platform a5 --device 0,1 --require-pto-isa --pto-session-timeout 1200 -v -s
 #
-#   # --- simpler runtime rebuild (A5 needs no HCCP/rdma-core env) ---
+#   # --- simpler runtime rebuild ---
 #   cd /opt/pypto/runtime
 #   pip install --no-build-isolation --config-settings "build.targets=build_package_a5" .
 
@@ -173,7 +173,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Clone pypto at the pinned commit (changing PYPTO_COMMIT busts the layer cache automatically).
 # Uses a blobless clone (--filter=blob:none) so any commit SHA can be checked out;
 # GitHub does not allow shallow-fetching arbitrary SHAs directly.
-ARG PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07
+ARG PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto.git "${PYPTO_DIR}" && \
     if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
       git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \
@@ -272,8 +272,7 @@ RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m)
     rm -f "/tmp/${PTOAS_WHEEL}"
 
 # Build simpler runtime extension for A5. A5 RDMA/HNS1825 uses pinned PTO-ISA
-# RDMA headers; no HCCP/libibverbs header staging is needed (that is an a2a3
-# onboard requirement handled in Dockerfile.hw-native-sys.cann9.0).
+# RDMA headers; no external HCCP/libibverbs header staging is needed.
 ARG BUILD_TARGETS="build_package_a5"
 RUN --mount=type=cache,target=/root/.cache/pip \
     rm -rf ./runtime/build && \

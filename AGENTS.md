@@ -51,14 +51,11 @@ Read that block first; the detailed BUILD / RUN / COMMANDS sections follow it.
    mount only `/usr/local/Ascend/driver`. Multi-card / HCCL runs need `--pid=host`.
    Never set `LD_PRELOAD` image-wide or before `task-submit`; scope it to the job
    command (see TASK_QUEUE.md pitfall P1).
-7. **A2/A3 RDMA build headers.** Since simpler PR #3467 the A2/A3 onboard runtime
-   compiles RDMA by default and needs HCCP (`hccp.h`/`hccp_common.h`) + libibverbs
-   headers. The A2/A3 CANN images (`Dockerfile.{hw-native-sys,simpler}.cann9.0`)
-   mirror pypto CI: run `prepare_a2a3_rdma.sh`, stage pinned rdma-core v44.0 headers
-   (`RDMA_CORE_REVISION`/`RDMA_CORE_SHA256`) into `build/ci-rdma`, preserve it during
-   cleanup, and do not apt-install `libibverbs-dev`. A5 files (`*.a5.cann9.0`) use
-   pinned PTO-ISA RDMA headers and need none of this. Keep the pins in sync with
-   `scripts/dockerfile-sync-check.sh`.
+7. **No external RDMA build headers.** Current simpler and PTO-ISA compile RDMA
+   without HCCP or libibverbs headers, and pypto CI no longer stages rdma-core.
+   Do not reintroduce header downloads, `build/ci-rdma` handling, or an apt
+   `libibverbs-dev` install in any image. A5 uses the pinned PTO-ISA RDMA/HNS1825
+   headers. `scripts/dockerfile-sync-check.sh` guards against staging reappearing.
 
 ## Where things are
 
@@ -74,6 +71,5 @@ Read that block first; the detailed BUILD / RUN / COMMANDS sections follow it.
 Keep its AGENT SUMMARY block accurate (tag, base, pins, verify command, cost), keep the
 RUN/COMMANDS blocks in their direct form (the queue wrapper is documented once, in
 TASK_QUEUE.md), and build it once before committing. A2/A3 and A5 are separate
-Dockerfiles (`*.cann9.0` vs `*.a5.cann9.0`); only the A2/A3 files carry the HCCP +
-rdma-core staging. Keep in-container rebuild recipes sourcing `build/ci-rdma/env.sh`
-plus `CMAKE_INCLUDE_PATH` where applicable.
+Dockerfiles (`*.cann9.0` vs `*.a5.cann9.0`); neither needs external RDMA header
+staging.

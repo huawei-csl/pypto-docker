@@ -103,10 +103,7 @@ RUN if [ -n "${FORK_REMOTE_URL}" ]; then \
 #
 # Manual simpler-runtime rebuild inside this image (if you edit /opt/pypto/runtime):
 #   cd /opt/pypto/runtime
-#   . /opt/pypto/runtime/build/ci-rdma/env.sh
-#   export CMAKE_INCLUDE_PATH="/opt/pypto/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
 #   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .
-# (A5 base images have no build/ci-rdma env and need none; do not rm -rf build/.)
 RUN --mount=type=cache,target=/root/.cache/pip \
     cd "${PYPTO_DIR}" && pip install --no-build-isolation -e ".[dev]"
 

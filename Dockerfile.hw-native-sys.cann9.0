@@ -6,9 +6,8 @@
 # BASE:         quay.io/ascend/cann:${CANN_VERSION}-${CANN_SOC}-ubuntu22.04-py3.12  (default 9.0.0, 910b)
 # BUILD:        ./scripts/build-npu-images.sh pypto   (stdin build, no context: see BUILD below)
 # NEEDS NPU:    not to build (needs GitHub + codeload only); yes to run device tests
-# PINS:         PYPTO_COMMIT, PTOAS_VERSION, RDMA_CORE_REVISION, RDMA_CORE_SHA256
-#               (pto-isa auto from runtime/pto_isa.pin; HCCP headers fetched by
-#               runtime/tools/ci/prepare_a2a3_rdma.sh from hicann/hcomm);
+# PINS:         PYPTO_COMMIT, PTOAS_VERSION
+#               (pto-isa auto from runtime/pto_isa.pin);
 #               after a bump run scripts/dockerfile-sync-check.sh
 # VERIFY BUILD: docker run --rm pypto3-hw-native-sys:cann9 bash -lc 'python -c "import pypto" && ptoas --version'
 #               (no device flags = touches no card, so no queue needed)
@@ -35,16 +34,12 @@
 #   PTO_ISA_COMMIT  (default: auto)     — pto-isa commit; auto-derived from runtime/pto_isa.pin if not set
 #   PTOAS_VERSION   (default: v0.80)    — PTOAS release (must match pypto CI)
 #   BUILD_TARGETS   (default: build_package_a2a3;build_package_sim)
-#                   runtime targets; build_package_a2a3 triggers HCCP/rdma-core header staging
+#                   runtime targets
 #
 # REQUIREMENTS:
-#   - Internet access during build (GitHub, hicann/hcomm, codeload.github.com)
+#   - Internet access during build (GitHub, codeload.github.com)
 #   - Ascend 910B NPUs + host driver at runtime
 #   - CANN >= 9.0.0 (9.0.0 and 9.2.0-beta.1 are built/tested)
-#   - A2/A3 RDMA is compile-by-default since simpler PR #3467: the build stages
-#     HCCP headers (hccp.h, hccp_common.h) and pinned rdma-core v44.0 headers
-#     (infiniband/verbs.h etc.) under runtime/build/ci-rdma. Runtime symbols
-#     come from the installed CANN libraries.
 #
 # SCOPE: real NPU execution tested only on a2a3 platform.
 #   a2a3sim needs real GCC 15+ (_Float16 in pto-isa CPU sim); the build installs
@@ -69,7 +64,7 @@
 # BUILD (CANN 9.3/950 override is NOT supported in this a2a3 file; use the A5 Dockerfile)
 #
 # BUILD (custom prefix / pinned pto-isa / different commit):
-#   docker build --build-arg PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07 -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
+#   docker build --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
 #
 #
 # OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
@@ -93,7 +88,7 @@
 #   device command with task-submit (see TASK_QUEUE.md).
 #   INSTALL_PREFIX=/opt, CANN_VERSION=9.0.0. CANN env is sourced from bash.bashrc.
 #   Device lists are inlined below (change 0,1,2,3 / 0 to match your host).
-#   PTO-ISA: image auto-derives from runtime/pto_isa.pin (currently b226bae3f4908b808f460882563df14c4d11b01f)
+#   PTO-ISA: image auto-derives from runtime/pto_isa.pin (currently 0beeffddf404c17dc7ff26e88c3e90bee1e3413a)
 #   unless PTO_ISA_COMMIT was overridden at build.
 #
 #   cd /opt/pypto
@@ -163,10 +158,7 @@
 #
 #   # --- simpler runtime (submodule; extra docker workflows — not pypto ci.yml jobs) ---
 #   cd /opt/pypto/runtime
-#   . /opt/pypto/runtime/build/ci-rdma/env.sh
-#   export CMAKE_INCLUDE_PATH="/opt/pypto/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"
 #   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .   # after editing runtime sources (targets as at build)
-#   # Never rm -rf build/: build/ci-rdma holds the staged HCCP + rdma-core headers.
 #   pytest tests/ut -m "not requires_hardware" -v --clone-protocol https
 #   pytest tests -m requires_hardware --platform a2a3 --device 0,1,2,3 -v --ignore=tests/ut/py/test_worker/test_dynamic_alloc_hw.py --ignore=tests/ut/py/test_worker/test_platform_comm.py
 #   pytest tests/st/a2a3/ -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --clone-protocol https --require-pto-isa
@@ -258,7 +250,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Clone pypto at the pinned commit (changing PYPTO_COMMIT busts the layer cache automatically).
 # Uses a blobless clone (--filter=blob:none) so any commit SHA can be checked out;
 # GitHub does not allow shallow-fetching arbitrary SHAs directly.
-ARG PYPTO_COMMIT=dc30eba1ee2648067ba424648d5bfbaa7bd49a07
+ARG PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto.git "${PYPTO_DIR}" && \
     if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
       git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \
@@ -356,53 +348,7 @@ RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m)
     "${PTOAS_DIR}/bin/ptoas" --version && \
     rm -f "/tmp/${PTOAS_WHEEL}"
 
-# A2/A3 onboard RDMA build headers (mirrors pypto CI setup-ci-job). simpler
-# PR #3467 (2026-12-09) made RDMA compile-by-default on A2/A3, so the a2a3
-# onboard host CMake requires hccp.h + hccp_common.h (PTO_HCCP_INCLUDE_DIR)
-# and infiniband/verbs.h even for SDMA-only builds. CANN ships neither.
-# pypto CI triggers this only when BUILD_TARGETS contains build_package_a2a3
-# (or is unset). HCCP comes from runtime/tools/ci/prepare_a2a3_rdma.sh
-# (hicann/hcomm; at the pinned pypto runtime commit the script follows
-# hcomm's default-branch HEAD — upstream CI does the same until its runtime
-# submodule pin picks up hcomm.pin). rdma-core headers are staged from the
-# same pinned rdma-core v44.0 archive pypto CI uses (headers only; no
-# libibverbs link).
 ARG BUILD_TARGETS="build_package_a2a3;build_package_sim"
-ARG RDMA_CORE_REVISION=91392a91eb41affee3bd75dc7d03eb86b4854aea
-ARG RDMA_CORE_SHA256=ebe631315f12dd1eaae3c7231107a5d16623a948926c08606ca8d3556b888d64
-RUN set -eu; \
-    need_rdma=0; \
-    if [ -z "${BUILD_TARGETS}" ]; then need_rdma=1; fi; \
-    case ";${BUILD_TARGETS};" in *";build_package_a2a3;"*) need_rdma=1 ;; esac; \
-    if [ "${need_rdma}" -eq 1 ]; then \
-      if [ ! -f runtime/tools/ci/prepare_a2a3_rdma.sh ]; then \
-        echo "ERROR: runtime/tools/ci/prepare_a2a3_rdma.sh missing at this PYPTO_COMMIT" >&2; \
-        exit 1; \
-      fi; \
-      bash runtime/tools/ci/prepare_a2a3_rdma.sh; \
-      . runtime/build/ci-rdma/env.sh; \
-      rdma_dir="${PYPTO_DIR}/runtime/build/ci-rdma"; \
-      curl --fail --location --retry 3 --max-time 120 \
-        "https://codeload.github.com/linux-rdma/rdma-core/tar.gz/${RDMA_CORE_REVISION}" \
-        -o "$rdma_dir/rdma-core.tar.gz"; \
-      echo "${RDMA_CORE_SHA256}  $rdma_dir/rdma-core.tar.gz" | sha256sum -c - >/dev/null; \
-      mkdir -p "$rdma_dir/include/infiniband" "$rdma_dir/include/rdma"; \
-      tar -xzf "$rdma_dir/rdma-core.tar.gz" -C "$rdma_dir/include/infiniband" --strip-components=2 \
-        "rdma-core-${RDMA_CORE_REVISION}/libibverbs/verbs.h" \
-        "rdma-core-${RDMA_CORE_REVISION}/libibverbs/verbs_api.h"; \
-      tar -xzf "$rdma_dir/rdma-core.tar.gz" -C "$rdma_dir/include/rdma" --strip-components=3 \
-        "rdma-core-${RDMA_CORE_REVISION}/kernel-headers/rdma/ib_user_ioctl_verbs.h" \
-        "rdma-core-${RDMA_CORE_REVISION}/kernel-headers/rdma/ib_user_verbs.h"; \
-      mv "$rdma_dir/include/rdma/ib_user_ioctl_verbs.h" "$rdma_dir/include/infiniband/"; \
-      rm -f "$rdma_dir/rdma-core.tar.gz"; \
-      test -f "$PTO_HCCP_INCLUDE_DIR/hccp.h"; \
-      test -f "$PTO_HCCP_INCLUDE_DIR/hccp_common.h"; \
-      test -f "$rdma_dir/include/infiniband/verbs.h"; \
-      test -f "$rdma_dir/include/infiniband/ib_user_ioctl_verbs.h"; \
-      test -f "$rdma_dir/include/rdma/ib_user_verbs.h"; \
-      echo "HCCP include: $PTO_HCCP_INCLUDE_DIR"; \
-      echo "RDMA include: $rdma_dir/include"; \
-    fi
 
 # Build simpler runtime extension. Select the same targets pypto's a2a3 CI
 # jobs use (setup-ci-job `runtime-targets`): without an explicit list the
@@ -410,16 +356,7 @@ RUN set -eu; \
 # A5 build requires HcclChannelAcquireWithConfig for the URMA provider — an
 # API absent from CANN 9.0.0 and 9.2.0-beta.1, so the wheel build fails.
 RUN --mount=type=cache,target=/root/.cache/pip \
-    set -eu; \
-    if [ -f runtime/build/ci-rdma/env.sh ]; then \
-      . runtime/build/ci-rdma/env.sh; \
-      export CMAKE_INCLUDE_PATH="${PYPTO_DIR}/runtime/build/ci-rdma/include${CMAKE_INCLUDE_PATH:+:$CMAKE_INCLUDE_PATH}"; \
-    fi; \
-    if [ -d ./runtime/build/ci-rdma ]; then \
-      find ./runtime/build -mindepth 1 -maxdepth 1 ! -name ci-rdma -exec rm -rf -- {} +; \
-    else \
-      rm -rf ./runtime/build; \
-    fi; \
+    rm -rf ./runtime/build && \
     pip install --no-build-isolation \
       --config-settings "build.targets=${BUILD_TARGETS}" ./runtime
 
