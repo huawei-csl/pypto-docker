@@ -4,9 +4,8 @@
 `pypto3-hw-native-sys:cann9`, 2026-09-25. General CLI reference:
 `https://github.com/georgebisbas/pypto-tooling/blob/main/task-submit/task-submit.md` and the `taskqueue` repo, `docs/GUIDE.md`.*
 
-*Deployment status (checked 2026-12-07): the queue is live on **all** NPU hosts —
-`hng-atlas01`, `hng-atlas02`, `hng-atlas03` — each with the queue volume at
-`/var/lib/taskqueue`, a running `tq-broker`, and all 8 cards (0–7) open to users.*
+*Queue access verified on `hng-atlas01/02/03` on 2026-12-07 and on the A5 host
+`aisrv05` on 2026-12-21. Run `task-submit --list` to check current availability.*
 
 **When this applies.** Every NPU host runs a per-card lock queue: `task-submit`
 takes an exclusive lock on granted card(s), pins them via `ASCEND_RT_VISIBLE_DEVICES`
@@ -19,6 +18,7 @@ There is no unqueued NPU host any more.
 | `hng-atlas01` | ✅ mandatory | 8 (0–7) |
 | `hng-atlas02` | ✅ mandatory | 8 (0–7) |
 | `hng-atlas03` | ✅ mandatory | 8 (0–7) |
+| `aisrv05` (A5) | ✅ mandatory | 8 (0–7), [URMA depends on the pair](#a5-urma-smoke-test) |
 | Any host, `:sim` images | ❌ none — simulation needs no card | — |
 
 ---
@@ -190,14 +190,14 @@ prints the granted ids.)
 
 ## 5. Distributed / HCCL tests through the queue (verified)
 
-Requirements, in addition to §3's flags:
+For HCCL collectives, use the following settings in addition to §3's flags.
 
 1. `--pid=host` **at `docker run`** (already in the recipe).
 2. Preload `libhccl.so` **inside the `--run` string** (see pitfall P1 for why not in the shell):
 
    `LD_PRELOAD=$CANN_HOME/arch-linux/lib64/libhccl.so` (path is baked in the image;
    `${CANN_HOME}` expands at job-run time too).
-3. Grant exactly as many cards as the test needs: `--device num N` → `$TASK_DEVICE="0,1,…"`.
+3. Request the number of cards the test needs with `--device auto --device-num N`.
 
 Verified — 2-card L3 allreduce:
 
@@ -237,6 +237,44 @@ task-submit --device auto --device-num 4 --max-time 3600 --timeout 0 \
 > Platform note: STs are gated by `@pytest.mark.platforms(...)`. A test that does not
 > declare your `--platform` (e.g. `-platform a2a3`) is **deselected** — pytest exits **5**
 > with "N deselected / 0 selected". Confirm with `--collect-only` before assuming a failure.
+
+### A5 URMA smoke test
+
+Use the §3 container setup with `pypto3-hw-native-sys:a5` and `--pid=host`.
+Run this inside the queue-joined container. Compile both cases before reserving
+the cards. The URMA test needs no HCCL preload. On `aisrv05`, `--ptoas none`
+keeps the image's pinned `PTOAS_ROOT`.
+
+```bash
+work=$(mktemp -d)
+cat > "$work/smoke.sh" <<'EOF'
+set -eu
+cd /opt/pypto
+cases=(
+  tests/st/distributed/test_l3_deferred_completion.py::test_deferred_completion_a5_cross_rank_correctness
+  'tests/st/distributed/test_l3_urma_async.py::TestL3UrmaAsync::test_exchange_values[urma_async_exchange_p2]'
+)
+export TORCH_DEVICE_BACKEND_AUTOLOAD=0
+if [[ $1 == prepare ]]; then
+  args=(--collect-only --precompile-workers=2 --strict-case-discovery -q)
+else
+  echo "Physical pair $TASK_PHYS_DEVICE, logical IDs $1"
+  # Only the board query uses physical IDs. Pytest receives the logical IDs.
+  TASK_DEVICE="$TASK_PHYS_DEVICE" bash runtime/.claude/skills/onboard-arch-precheck/check.sh a5
+  export PTO_ISA_SLOG_PRINT_TO_STDOUT=1
+  args=(--device="$1" -v)
+fi
+python -m pytest "${cases[@]}" --platform=a5 --prepared-cases="$(dirname "$0")/prepared" "${args[@]}"
+EOF
+bash "$work/smoke.sh" prepare &&
+  task-submit --device auto --device-num 2 --ptoas none --max-time 600 --timeout 300 \
+    --run "bash $work/smoke.sh \$TASK_DEVICE"
+```
+
+For the one-shot host pattern below, also pass `-e TASK_PHYS_DEVICE -e TASK_DEVICE`
+to Docker if the container script reads these variables. A successful cross-rank
+test alone does not verify the URMA path. See the [A5 connectivity checks](README.md#runtime-notes-ascend-950--a5-urma)
+if the exchange reports a missing peer link.
 
 ## 6. One-shot runs from the host (no long-lived container) (verified)
 

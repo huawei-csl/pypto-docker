@@ -170,15 +170,14 @@ docker build \
   - < Dockerfile.pytorch-hccl-tests.cann9.0
 ```
 
-> **CI-aligned CANN-image defaults (2026-12-20):** pypto `d78d9fed`, PTOAS `v0.80`,
-> pto-isa `0beeffdd` (both runtimes), simpler `a8e2a4e5`, pto-kernels `c5bddbd8`
-> (CANN 9.2.1); CANN 9.0.0 by default, CANN 9.2.0-beta.1 for the `:cann9.2`
-> images. The pypto can/sim images derive pto-isa from the pinned runtime's
-> `pto_isa.pin`, mirroring the pypto `toolchain` job.
+> **Image defaults (2026-12-21)**
 >
-> The **simulation** images (`*.sim.ubuntu22.04`) use the same validated PyPTO and
-> simpler pins as the CANN images (`d78d9fed` / `a8e2a4e5`); their pto-isa pins
-> are auto-derived from those checkouts.
+> The A5 PyPTO image uses PyPTO `ec23fead` with its Simpler submodule `286ec0e5`
+> and CANN `9.3.0-beta.1`. A2/A3 and simulation use PyPTO `d78d9fed`.
+> All three PyPTO images use PTOAS `v0.80` and derive PTO-ISA `0beeffdd` from
+> `runtime/pto_isa.pin`. The standalone Simpler images pin `a8e2a4e5`.
+> A2/A3 defaults to CANN 9.0.0 with 9.2.0-beta.1 for the `:cann9.2` images.
+> The pto-kernels image uses `c5bddbd8` and CANN 9.2.1.
 
 Build standalone local simulation image (no NPU required):
 
@@ -694,7 +693,16 @@ docker build -t simpler-a5 - < Dockerfile.simpler.a5.cann9.0
 docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
 ```
 
-Run (multi-device, as URMA needs):
+Verify the A5 PyPTO image without reserving a card. PyPTO uses the pinned
+assembler under `PTOAS_ROOT` (0.80). A bare `ptoas` can select CANN's copy (0.69).
+
+```bash
+docker run --rm pypto3-hw-native-sys:a5 bash -lc 'python -c "import pypto, simpler" && "$PTOAS_ROOT/bin/ptoas" --version'
+```
+
+For multi-device runs, keep `--pid=host`. On shared hosts including `aisrv05`,
+use the [A5 queue recipe](TASK_QUEUE.md#a5-urma-smoke-test) for all device
+commands below. The following examples show the underlying container commands.
 
 ```bash
 docker run --rm -it \
@@ -706,8 +714,8 @@ docker run --rm -it \
   pypto3-hw-native-sys:a5
 ```
 
-Inside the container — gate on silicon **before** taking a card, since a
-mislabeled host produces confusing device errors (507018 / 507899):
+Inside the allocation, check the silicon before running the Simpler tests.
+A mismatched platform can produce errors 507018 or 507899.
 
 ```bash
 cd /opt/pypto/runtime
@@ -718,48 +726,50 @@ python -m pytest tests/st/a5/tensormap_and_ringbuffer/urma_multi_jetty \
   --platform a5 --device 0,1 --require-pto-isa --pto-session-timeout 1200 -v -s
 ```
 
-The pypto-level URMA suite lives in the pypto tree, not simpler's, and is what
-pypto CI's `onboard-tests-a5-distributed` job runs:
+For a two-card PyPTO smoke test, run the cross-rank payload check and the
+asynchronous URMA PUT/GET exchange from the A5 distributed CI suite.
 
 ```bash
 cd /opt/pypto
-python -m pytest tests/st/distributed/test_l3_urma_async.py \
+python -m pytest \
+  tests/st/distributed/test_l3_deferred_completion.py::test_deferred_completion_a5_cross_rank_correctness \
+  'tests/st/distributed/test_l3_urma_async.py::TestL3UrmaAsync::test_exchange_values[urma_async_exchange_p2]' \
   --platform=a5 --device=0,1 --durations=0 -v
 ```
 
-**Do not assume devices `0,1` are UB-connected.** On the `npu-a5` CI runner the
-allocator picks a connected pair (`task-submit --device auto --device-num 2`,
-per `pypto/.github/workflows/ci-a5-distributed.yml`), and that suite skips its
-P=4 cases because four-card URMA is not available there. UB connectivity is a
-property of specific card pairs, so on a queue host let the allocator choose;
-elsewhere, read the topology matrix and pick a pair that shows `UB`.
+**URMA connectivity depends on the physical pair.** The queue can assign two
+cards that each have active UB ports but lack a route to each other. Pass the
+queue's logical `$TASK_DEVICE` to pytest. Use `$TASK_PHYS_DEVICE` to interpret
+the hardware topology and record which pair was tested.
 
-For reference on what UB-capable A5 hardware looks like: DeepEP-Ascend lists
-"Ascend 950 (A5) with UBMEM connectivity and UBC_CTP/URMA channels between the
-participating ranks" as a hardware requirement, and its measurements come from
-Ascend 950DT in an Atlas 850E supernode using netlayer 1, the supernode's
-external Clos network. A PCIe chassis of Ascend950PR add-in cards is a
-different product and has no UB fabric.
+The following results came from automatic allocations on `aisrv05` on
+2026-12-21. Request the smoke test pair with `--device auto --device-num 2`.
 
-Device counts: `urma_multi_jetty` needs 2, `urma_concurrent_senders` and
-`urma_deferred_completion` need 3. URMA and the RDMA providers are compiled in by
-default. A5 uses the pinned PTO-ISA RDMA headers baked into the image; the A2/A3
-build needs no external RDMA header staging, so no extra env is required.
-`LD_PRELOAD` is **not** needed — that is the HCCL-collectives path, not URMA.
+| Physical cards | PyPTO | Cross-rank payload | URMA PUT/GET |
+| --- | --- | --- | --- |
+| 0 and 1 | `ec23fead` | Passed | Passed on the direct route |
+| 3 and 4 | `d78d9fed` | Passed | No direct link or uplink route, despite UB ports 4–6 reporting `UP` on both cards |
+| 5 and 6 | `d78d9fed` | Untested | Passed on the direct route |
 
-**Check the interconnect first — URMA needs UB links between cards.** This is a
-five-second check that can save a 20GB pull and a 15-minute build:
+For the Simpler tests, `urma_multi_jetty` needs two cards.
+`urma_concurrent_senders` and `urma_deferred_completion` need three.
+The image includes the URMA and RDMA providers. URMA runs without
+`LD_PRELOAD`. Scope any HCCL preload to the specific collective test.
+
+**Check the interconnect inside the allocation.** Use the driver's physical
+card IDs for port queries. If the driver provides a topology matrix, look
+for `UB` between the two assigned cards.
 
 ```bash
-# the authoritative check — the driver's own UB port state
-for i in 0 1 2 3; do echo "NPU $i"; \
-  /usr/local/Ascend/driver/tools/hccn_tool -g -ub_connect -i $i; done
-npu-smi info -t spod-info -i 0   # SuperPod membership
-npu-smi info -t topo             # look for UB in the matrix
+IFS=, read -ra cards <<< "${TASK_PHYS_DEVICE:?Run inside a queue allocation}"
+for card in "${cards[@]}"; do
+  echo "NPU $card"
+  /usr/local/Ascend/driver/tools/hccn_tool -g -ub_connect -i "$card"
+done
+npu-smi info -t topo
 ```
 
-`hccn_tool -g -ub_connect` is the clearest signal. Healthy UB reports the ports
-`UP`; a host with no UB interconnect reports:
+The driver can report untrained ports as follows.
 
 ```
 link status : DOWN
@@ -768,16 +778,18 @@ port 5 : INITIAL
 port 6 : INITIAL
 ```
 
-`INITIAL` means the port was never trained — nothing is connected to it. The
-Ascend 950PR (Atlas 350) card has UB ports and supports 2- and 4-card UB
-configurations, so UB-capable silicon in a chassis without the interconnect
-looks exactly like this. `npu-smi info -t spod-info` answering "This device does
-not support querying spod-info" is the same message from the SuperPod side.
+If the ports are `UP`, run the exchange to verify the route end to end.
+If it fails during `alloc_domain`, inspect `$ASCEND_PROCESS_LOG_PATH/debug/plog`
+or set `PTO_ISA_SLOG_PRINT_TO_STDOUT=1` for the test. The message
+`no UBC_TP/CTP link to peer` means HCCL found no direct link for that pair.
+`PTO_URMA_PEER_ROUTE=uplink` requires a usable higher-layer route to the peer.
+If neither route exists, retry through the queue when a different pair is
+available. Rebuilding the image cannot create a missing hardware route.
 
-#### Worked example: a PCIe-only A5 host (aisrv05, 2026-11-20)
+#### Historical snapshot of aisrv05 (2026-11-20)
 
-A full hardware report from a machine that cannot run URMA, as a reference for
-what to collect and what the answers look like. Every layer agrees.
+This earlier four-card configuration had no active UB links. The December
+results above supersede it for current runs.
 
 | Check | Result |
 | ----- | ------ |
@@ -793,46 +805,6 @@ what to collect and what the answers look like. Every layer agrees.
 | HCCL log | `HcclMainboardId::MAINBOARD_PCIE_STD`; `HcclRankGraphGetLinks` succeeds, `linkNum[2]` |
 | pto-isa plog | `rank=0 no UBC_TP/CTP link to peer=1` — same on the 0,1 and 2,3 pairs |
 
-Reading it: the chips **do** carry UB ports and the SerDes is configured, but no
-port has a link partner, so HCCL's rank graph reports no UBC_TP/CTP link and
-URMA domain allocation aborts with `code -4`. The product-name field differs
-between cards (`NA` vs `A310-50-C00MM304A2`) but every other identifier matches,
-so that is an unprogrammed EEPROM field, not a hardware difference.
-
-Note the two distinct "UB" stacks, which are easy to conflate:
-
-- **ubcore / uburma + UMDK** — the host-side UB fabric stack, carried by the
-  openEuler kernel. Missing here, but *not* what these tests use.
-- **Chip-to-chip UB links** (`UBC_TP`/`UB_CTP`) — driven through HCCL and the
-  Ascend driver. This is the path the URMA provider takes, and the one that is
-  down on this host.
-
-For contrast, the same suites pass on the `npu-a5` CI runner (`238PR-npu-a5-2`,
-also x86_64) — `TestUrmaMultiJettyDepth`, `SmallRequests`, `Senders` and
-`QueueWrap` on devices `[2, 3]`. `TestUrmaMultiJettyBoundaries` fails there too,
-with an unrelated `child teardown: pid … exited with code 1`, so do not use that
-case as a first smoke test; prefer `TestUrmaMultiJettyDepth`.
-
-A matrix showing only `PIX` / `PHB` (PCIe paths) with no `UB`, no `/dev/ub*`
-nodes and no UB modules means the cards are PCIe-attached with no UB fabric,
-and the URMA suites **cannot** pass there — no CANN version, build flag or
-`docker run` mount changes it. The failure appears late and obscurely:
-`alloc_domain: initialization failed with code -4` in the test output, with the
-real reason only in `$ASCEND_PROCESS_LOG_PATH/debug/plog`:
-
-```
-[PTO_HOST URMA urma_workspace_manager.hpp] rank=0 no UBC_TP/CTP link to peer=1
-[PTO_HOST URMA urma_workspace_channels.hpp] peer=1 has no layer-0 direct link;
-  set PTO_URMA_PEER_ROUTE=uplink ... or use the SharedPool layout instead
-```
-
-`PTO_URMA_PEER_ROUTE=uplink` only helps where UB uplink ports to a UB switch
-exist; on a PCIe-only board it fails identically. `HcclMainboardId::
-MAINBOARD_PCIE_STD` in the HCCL log is the same signal. Note those URMA
-diagnostics use pto-isa's own logger: they go to the plog file unless you set
-`PTO_ISA_SLOG_PRINT_TO_STDOUT=1` (**not** the `ASCEND_*` log variables).
-
-Host prerequisites worth checking before a long pull: `npu-smi info` should
-report `Ascend950*`, and all cards should read `Health: OK`. The container
-brings its own CANN, so the host's CANN version does not matter; the host
-*driver* does, and is mounted read-only from `/usr/local/Ascend/driver`.
+In that configuration, URMA domain allocation failed with code `-4`.
+The relevant evidence was HCCL's report of missing chip-to-chip links.
+The host's `ubcore` and `uburma` modules describe a separate host-side stack.
