@@ -36,7 +36,7 @@ Read that block first; the detailed BUILD / RUN / COMMANDS sections follow it.
 2. **Build with the scripts**, not ad-hoc commands:
    `scripts/build-npu-images.sh [--a5] [pypto|simpler|pto-kernels|all]`,
    `scripts/build-sim-images.sh [pypto|simpler|all]`,
-   `scripts/build-npu-dev-images.sh [pypto|simpler|all]`.
+   `scripts/build-npu-dev-images.sh [--a5] [pypto|simpler|all]`.
    Layered images (`pypto-lib`, `*.dev`) need their base image built first.
 3. **Shared tags.** On shared hosts, tags like `pypto3-hw-native-sys:cann9` are used by
    other people's containers. Before rebuilding, keep the old image:

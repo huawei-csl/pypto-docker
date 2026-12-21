@@ -1,9 +1,11 @@
 # syntax=docker/dockerfile:1
 # ---- AGENT SUMMARY (same keys in every Dockerfile; details further down) ----
-# IMAGE:        simpler-dev:cann9
+# IMAGE:        simpler-dev:cann9   (variant: :a5 via --a5)
 # WHAT:         personal dev layer: git identity, optional fork remote, editable simpler install
 # BASE:         simpler-cann9  (BASE_IMAGE; build it first)
-# BUILD:        ./scripts/build-npu-dev-images.sh simpler   (build context = this repo)
+#               with --a5: simpler-a5  (./scripts/build-npu-images.sh --a5 simpler),
+#               which also sets BUILD_TARGETS=build_package_a5
+# BUILD:        ./scripts/build-npu-dev-images.sh [--a5] simpler   (build context = this repo)
 #               identity/fork come from scripts/dev-identity.env (gitignored); else generic placeholders
 # NEEDS NPU:    not to build; same run rules as the base image
 # PINS:         none of its own (inherits the base); CLAUDE_VERSION for the bundled CLI

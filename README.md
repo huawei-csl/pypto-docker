@@ -245,11 +245,15 @@ Then, after building the base images (see Build Commands above):
 ```bash
 ./scripts/build-npu-dev-images.sh          # both pypto3-dev:cann9 and simpler-dev:cann9
 ./scripts/build-npu-dev-images.sh pypto    # just one — same for `simpler`
+./scripts/build-npu-dev-images.sh --a5     # A5 layers: pypto3-dev:a5 and simpler-dev:a5
 ```
 
 `scripts/dev-identity.env` is sourced automatically by
-`build-npu-dev-images.sh` if present. The script also forwards `BUILD_TARGETS`
-(simpler dev layer; set `build_package_a5` with `SIMPLER_BASE_IMAGE=simpler-a5` for A5),
+`build-npu-dev-images.sh` if present. `--a5` builds the dev layers on the A5
+bases (`pypto3-hw-native-sys:a5` / `simpler-a5`, themselves built with
+`build-npu-images.sh --a5`), sets `BUILD_TARGETS=build_package_a5` and tags the
+results `:a5` instead of `:cann9`. The script also forwards `BUILD_TARGETS`
+(simpler dev layer; prefer `--a5` over setting it by hand),
 `INSTALL_CLAUDE=0` (skip the slow Claude Code CLI download) and `CLAUDE_VERSION`. See `scripts/dev-identity.env.example`
 for the full variable list (`GIT_USER_NAME`, `GIT_USER_EMAIL`,
 `PYPTO_FORK_REMOTE_NAME`/`URL`, `SIMPLER_FORK_REMOTE_NAME`/`URL` — the pypto
