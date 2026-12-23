@@ -1,174 +1,169 @@
 ---
 name: pypto-container-rebuild
 description: >-
-  Rebuild PyPTO pypto_core after branch pull in hw-native-sys Docker (/opt/pypto
-  or mounted workspace). Use for slow or failed pip install, cmake/nanobind/ninja
-  errors, or broken pypto.pypto_core imports (e.g. DataType).
+  Rebuild PyPTO's native pypto_core extension or its pinned Simpler runtime in
+  existing CANN and simulation containers. Use after a checkout, pull or C++
+  edit, or to diagnose stale imports, runtime pin mismatches and CMake failures.
 ---
 
-# PyPTO container rebuild (pypto_core)
+# Rebuild PyPTO inside a container
 
-Use this skill when working **inside a running Docker container** after `git pull`,
-`git checkout`, or `git reset` on PyPTO — not when building the image itself (see
-[dockerfile_skills/SKILL.md](../dockerfile_skills/SKILL.md)).
+Use [Dockerfile maintenance](../dockerfile_skills/SKILL.md) for image changes.
+The checks below run without cards. On every NPU host, read
+[TASK_QUEUE.md](../TASK_QUEUE.md) before mounting devices. Submit all device
+work, including diagnostics, through `task-submit --device auto`.
 
-The images and `scripts/` live in this repo; this skill covers the in-container pypto
-rebuild workflow.
+## Identify the active checkout
 
-The hw-native-sys images pre-install PyPTO via `pip install --no-build-isolation`
-at image build time. That install does **not** leave a reusable `build/CMakeCache.txt`
-for arbitrary SHAs you check out later.
-
----
-
-## When to rebuild
-
-| Change | Rebuild? |
-|--------|----------|
-| `src/`, `include/`, `python/bindings/` (C++ / codegen) | **Yes** |
-| Branch pull / `git reset` on codegen fixes | **Yes** |
-| Python-only (`python/pypto/`, tests) | Optional if `.so` unchanged |
-| Simpler runtime only (`runtime/`) | Rebuild runtime only (below) |
-
----
-
-## Working directories
-
-| Image | `cd` to |
-|-------|---------|
-| `Dockerfile.hw-native-sys.cann9.0` (A2/A3 standalone) | `/opt/pypto` |
-| `Dockerfile.hw-native-sys.a5.cann9.0` (A5 standalone) | `/opt/pypto` |
-
-Use the **same** `python` / `pip` for configure and install (`which python3 pip`).
-
----
-
-## Preferred path (after branch pull or C++ edit)
-
-Aligns with image build in [Dockerfile.hw-native-sys.cann9.0](../Dockerfile.hw-native-sys.cann9.0):
+Work in the PyPTO root inside the container. Use the mounted checkout if it
+differs from the image default. A mount over `/opt/pypto` replaces its source
+tree but leaves the image's installed Python packages in place.
 
 ```bash
-cd /opt/pypto   # or /workspace/hw-native-sys/pypto
-
-rm -rf build
-
-pip install -e . --no-deps --no-build-isolation -v
-
-python -c "import pypto.pypto_core as m; print(m.__file__, hasattr(m, 'DataType'))"
+cd "${PYPTO_DIR:-/opt/pypto}"
+python -c 'import sys; print(sys.executable, sys.version)'
+python -m pip --version
+git status --short
+git diff --cached -- runtime
+git submodule status --recursive
+git rev-parse HEAD:runtime
 ```
 
-Expect a real `.so` path and `True` for `DataType`. If `__file__` is missing or
-`unknown location`, the build failed or Python is loading a broken stub.
+Use the image's Python for both pip and pytest. Current CANN images use 3.12
+and the simulator uses 3.10. On CANN, `$PTOAS_ROOT/bin/python` belongs to the
+assembler's separate 3.10 environment. Leave its `bin` directory at the end of
+`PATH`. Never reuse a host-built extension across Python ABIs or architectures.
 
----
+| What changed | Action |
+|---|---|
+| Only tests | Run the affected tests. |
+| Python sources | Check `pypto.__file__`. An editable install for this tree picks up edits in a new process. Refresh a regular image install once with the editable command below. |
+| Native sources, headers, bindings, CMake inputs or Python ABI | Reinstall PyPTO. Reuse a compatible build directory. |
+| Simpler revision or local runtime sources | Rebuild the runtime first. Reinstall PyPTO too if its native inputs changed. |
 
-## Why `pip install -e ".[dev]"` feels forever
+## Align submodules and build tools
 
-- PyPTO is a **large C++ extension** (scikit-build-core + CMake + Ninja, `RelWithDebInfo`).
-- `[dev]` pulls extras (pytest, pyright, ruff, **clang-tidy**) — already in the image.
-- First configure + compile can take many minutes on ARM / few cores.
-
-For iteration in a pre-built image, prefer:
+After switching branches, compare `git rev-parse HEAD:runtime` with
+`git -C runtime rev-parse HEAD` once the submodule is initialized. Check
+`git -C runtime status --short` and the parent index for local work. Preserve
+intentional overrides, staged gitlink changes and uncommitted edits. For a
+clean checkout that should follow the parent commit, run from the PyPTO root
 
 ```bash
-pip install -e . --no-deps --no-build-isolation -v
+git submodule sync --recursive
+git submodule update --init --recursive
+git submodule status --recursive
 ```
 
-Use `".[dev]"` only when you need to (re)install dev tools on a bare machine.
+A leading `-` indicates an uninitialized submodule, `+` a different commit and
+`U` a conflict. Resolve conflicts first. Keep the runtime at the parent gitlink
+for reproducible builds. The standalone Simpler image can have a different pin.
+Check `runtime/pto_isa.pin` and `toolchain/versions.env` if the branch changed
+the ISA or assembler inputs. Refresh the base image if its toolchain is stale.
 
----
-
-## Incremental rebuild (after one successful pip install)
-
-Once `build/CMakeCache.txt` exists with generator **Ninja**:
+The images already include build tools. If a tool is missing or the branch
+changed its pins, install the checkout's exact set **before** building with
+`--no-build-isolation`. This includes nanobind and the paired pytest plugins.
 
 ```bash
-cmake --build build --target pypto_core -j"$(nproc)"
-pip install -e . --no-deps --no-build-isolation
+python -m pip install -r build-constraints.txt
 ```
 
-Quick pytest without refreshing site-packages (verify which `.so` loads):
+## Rebuild the runtime when needed
+
+Choose the target for the active **PyPTO** image. The A2/A3 image needs the
+simulator for host tests. Selecting A5 on a 910B base can fail on missing
+HCCL APIs. Neither platform needs external RDMA headers.
+
+| PyPTO image | Run the matching assignment in the current shell |
+|---|---|
+| `pypto3-hw-native-sys:cann9` (A2/A3) | `targets='build_package_a2a3;build_package_sim'` |
+| `pypto3-hw-native-sys:a5` | `targets='build_package_a5'` |
+| `pypto3-hw-native-sys:sim` | `targets='build_package_sim'` |
+
+Then run the install from the PyPTO root.
 
 ```bash
-export PYTHONPATH="$PWD/python:$PWD/build/python/bindings:$PYTHONPATH"
-python -c "import pypto.pypto_core as m; print(m.__file__)"
-pytest tests/st/distributed/test_l3_allreduce.py -v --platform=a2a3 --device=0,1 --forked
+python -m pip install --no-build-isolation \
+  --config-settings="build.targets=${targets:?Select the target for this image}" ./runtime
 ```
 
-`__file__` should be under `build/python/bindings/`, not only `site-packages`.
+For a standalone `/opt/simpler` checkout, use the rebuild instructions in its
+own Dockerfile. Those images also install Simpler's pinned Direct MPI wheels
+and run `tools/ci/verify_direct_mpi.py`. Keep those dependencies separate from
+the PyPTO runtime submodule.
 
----
+## Reinstall PyPTO incrementally
 
-## Manual CMake (optional)
-
-Only if you must drive CMake yourself. **Always** use Ninja and nanobind’s CMake dir:
+From the PyPTO root in a provisioned image, run
 
 ```bash
-rm -rf build
-
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-  -Dnanobind_DIR="$(python -c 'import nanobind; print(nanobind.cmake_dir())')"
-
-cmake --build build --target pypto_core -j"$(nproc)"
-pip install -e . --no-deps --no-build-isolation
+python -m pip install -v --no-build-isolation --no-deps -e .
 ```
 
-If `import nanobind` fails:
+This runs scikit-build-core, reuses compatible Ninja outputs and refreshes the
+installed extension. A first build can take minutes. An editable install still
+needs this step after C++ changes. Use `--no-deps` only when dependencies are
+already installed. If they changed, reconcile them with the image pins and
+the checkout's `pyproject.toml` first.
+
+## Verify in a fresh process
+
+Run from the checkout root. The check works with both regular and editable
+installs. Confirm the interpreter, native ABI, exported type, checked-out
+runtime, parent gitlink and installed runtime stamp.
 
 ```bash
-pip install "nanobind>=2.0.0"
+python - <<'PY' && python -m pytest -q tests/ut/core/test_dtype.py
+from pathlib import Path
+import sys
+import sysconfig
+import pypto
+import pypto.pypto_core as core
+from pypto.runtime.runtime_pin import check_runtime_pin
+
+print(sys.executable, pypto.__file__, core.__file__)
+assert core.__file__.endswith(sysconfig.get_config_var("EXT_SUFFIX"))
+assert pypto.DataType is core.DataType
+status = check_runtime_pin(checkout_root=Path.cwd())
+print(status)
+assert status.matches, "Installed Simpler must match the runtime checkout"
+assert status.expected == status.pinned, "Runtime differs from the parent gitlink"
+from simpler.task_interface import DataType
+PY
 ```
 
----
+The second runtime assertion checks a parent-pinned build. For a deliberate
+runtime override, compare `status.expected` to the intended commit instead
+and record the divergence. Keep the installed-versus-checkout check.
 
-## Troubleshooting
+For an editable install, `pypto.__file__` should resolve under this checkout's
+`python/pypto`. The native `.so` can legitimately live in `site-packages` or
+`dist-packages`. Avoid forcing source or build paths onto `PYTHONPATH`. A
+matching commit stamp cannot detect local edits, so rebuild after modifying
+runtime code. A missing stamp or unavailable Git metadata leaves the revision
+unverified, even when the `pypto-runtime-pin` CLI exits successfully.
 
-| Symptom | Root cause | Fix |
-|---------|------------|-----|
-| `Error: not a CMake build directory (missing CMakeCache.txt)` | No configure yet after pull | Run preferred pip path above; do not `cmake --build` alone |
-| `Could not find nanobind` (bare `cmake -B build`) | Manual cmake lacks scikit-build paths | Use pip path, or `-Dnanobind_DIR=...` (see above) |
-| `ninja: error: Makefile:5: expected '=', got ':'` | **Makefile** cache + **Ninja** build (mixed generators) | `rm -rf build`, then pip install only |
-| `gmake: Makefile: No such file or directory` | Incomplete / wrong generator cache | `rm -rf build`, then pip install |
-| `ImportError: cannot import name 'DataType' from pypto.pypto_core` | Failed or partial install | `rm -rf build`, full pip reinstall, verify import |
-| Stale codegen / missing passes after pull | Old `pypto_core.so` in site-packages | Rebuild; do not put `.../pypto/python` first on `PYTHONPATH` when testing the **image** install |
+Run the tests for the changed bindings too. In the simulator, run
+`python examples/basics/01_hello_world.py` from the PyPTO root and check for
+`OK`. Simpler may need network access to fetch its pinned PTO-ISA checkout
+on first use. See the [simulation guide](../README.md#runtime-notes-local-simulation).
+For hardware, use the [queued allreduce examples](../TASK_QUEUE.md) with
+the requested card count and `$TASK_DEVICE`. Keep any HCCL preload inside the
+submitted job.
 
----
+## Troubleshoot without discarding the checkout
 
-## Anti-patterns
-
-- Running `cmake -B build` **without** `-G Ninja`, then `pip install -e` (pollutes `build/`).
-- `cmake --build build` when `CMakeCache.txt` is missing.
-- Full cold `pip install -e ".[dev]"` on every small C++ fix (use incremental path).
-- Putting source `python/` ahead of site-packages when validating the **baked** image wheel.
-
----
-
-## Simpler runtime only
-
-If only `runtime/` (simpler submodule) changed:
-
-```bash
-cd /opt/pypto/runtime
-pip install --no-build-isolation \
-  --config-settings "build.targets=build_package_a2a3;build_package_sim" .
-```
-
-Pass the targets explicitly (as the image build does): without them simpler builds its
-default list, which includes the A5 onboard runtime and fails on CANN 9.0 ("A5 onboard build
-requires CANN HCCL channel-config APIs"). On an A5 image (`Dockerfile.hw-native-sys.a5.cann9.0`)
-use `build.targets=build_package_a5`. Current simpler/PTO-ISA need no external HCCP or
-libibverbs headers on either platform.
-
-PyPTO’s distributed tests import `simpler.task_interface`; rebuild simpler **before**
-re-running dist ST if runtime APIs changed.
-
----
-
-## Related docs
-
-| Topic | Location |
-|-------|----------|
-| Image build order | [dockerfile_skills/SKILL.md](../dockerfile_skills/SKILL.md) |
-| Vec tile alignment / dist ST | [debugging_skills/SKILL.md](https://github.com/georgebisbas/pypto-tooling/blob/main/debugging_skills/SKILL.md) |
-| 910B runbook | [bz910b-reproduce.md](https://github.com/georgebisbas/pypto-tooling/blob/main/bz910b-reproduce.md) |
-| PyPTO upstream testing | `pypto/.claude/skills/testing/SKILL.md` |
+- **Missing CMake cache** — Run the editable install to configure the project.
+  A standalone `cmake --build` needs an existing configuration.
+- **Mixed generators, old mount path or ABI** — Inspect `CMAKE_GENERATOR`,
+  `CMAKE_HOME_DIRECTORY` and `Python_EXECUTABLE` in `build/CMakeCache.txt`
+  or `runtime/build/{wheel_tag}/CMakeCache.txt`. For a conflicting cache, add
+  `--config-settings=build-dir=build-container` to the affected pip install.
+  Choose an unused directory per project and ABI, then reuse that setting.
+- **Missing nanobind or scikit-build-core** — Verify the interpreter and
+  restore `build-constraints.txt`. For manual CMake configuration, obtain the
+  package path with `python -m nanobind --cmake_dir` and use Ninja.
+- **Stale or missing DataType** — Check the install log and the loaded paths.
+  After a branch switch, recheck the runtime before diagnosing code generation.
+  Restart any Python process that already loaded the old extension.
