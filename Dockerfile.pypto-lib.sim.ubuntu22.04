@@ -6,7 +6,7 @@
 # NEEDS NPU:    never; safe to build and run on any machine, no queue
 # PINS:         PYPTO_LIB_COMMIT here; pypto/pto-isa/ptoas come from the base image
 # VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:sim bash -lc 'python -c "import pypto, golden"'
-# COST:         10.6 GB
+# COST:         ~11 GB on amd64 including the base
 # DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
 # ----------------------------------------------------------------------------
 #
@@ -19,19 +19,18 @@
 # Prerequisite base image (build once):
 #   docker build -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
 #
-# BUILD (defaults — pinned pypto-lib dce82b79):
+# BUILD (defaults — pinned pypto-lib a0044b21):
 #   docker build -t pypto-lib-hw-native-sys:sim -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 #
 # BUILD (custom pypto-lib commit):
 #   docker build \
-#     --build-arg PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218 \
+#     --build-arg PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f \
 #     -t pypto-lib-hw-native-sys:sim \
 #     -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 #
 # BUILD (custom base image tag, e.g. after rebuilding pypto sim):
 #   docker build \
 #     --build-arg BASE_IMAGE=pypto3-hw-native-sys:sim \
-#     --build-arg PYPTO_COMMIT=<sha> \
 #     -t pypto-lib-hw-native-sys:sim \
 #     -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 #
@@ -64,7 +63,7 @@ ARG BASE_IMAGE=pypto3-hw-native-sys:sim
 FROM ${BASE_IMAGE}
 
 ARG INSTALL_PREFIX=/opt
-ARG PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218
+ARG PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f
 
 ENV PYPTO_LIB_DIR=${INSTALL_PREFIX}/pypto-lib
 

@@ -124,7 +124,7 @@ Build standalone hw-native-sys image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b \
+  --build-arg PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331 \
   --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
   -t pypto3-hw-native-sys:cann9 \
   - < Dockerfile.hw-native-sys.cann9.0
@@ -149,7 +149,7 @@ Build standalone simpler image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c \
+  --build-arg SIMPLER_COMMIT=a8003e03d2ecdc26329189ca16584abeee085790 \
   --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
   -t simpler-cann9 \
   - < Dockerfile.simpler.cann9.0
@@ -170,12 +170,15 @@ docker build \
   - < Dockerfile.pytorch-hccl-tests.cann9.0
 ```
 
-> **Image defaults (2026-12-21)**
+> **Image defaults (2026-12-23)**
 >
-> The A5 PyPTO image uses PyPTO `ec23fead` with its Simpler submodule `286ec0e5`
-> and CANN `9.3.0-beta.1`. A2/A3 and simulation use PyPTO `d78d9fed`.
-> All three PyPTO images use PTOAS `v0.80` and derive PTO-ISA `0beeffdd` from
-> `runtime/pto_isa.pin`. The standalone Simpler images pin `a8e2a4e5`.
+> A2/A3, A5 and simulation use PyPTO `9cdff3ec` with its Simpler submodule
+> `d3f19478`, PTOAS `v0.80` and PTO-ISA `0beeffdd` from `runtime/pto_isa.pin`.
+> Standalone Simpler images use `a8003e03` and install MPICH and mpi4py from
+> Simpler's `tools/ci/direct-mpi-requirements.txt` before compiling the native extension.
+> The pypto-lib layers use `a0044b21`.
+> A5 uses CANN `9.3.0-beta.1`. The A5 pypto-lib layer installs `torch==2.14.1+cpu`
+> for its device CI job. The PyPTO bases and other pypto-lib layers keep Torch `2.10.0`.
 > A2/A3 defaults to CANN 9.0.0 with 9.2.0-beta.1 for the `:cann9.2` images.
 > The pto-kernels image uses `c5bddbd8` and CANN 9.2.1.
 
@@ -188,7 +191,7 @@ docker build -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu2
 Build standalone local simulation image (pinned commits):
 
 ```bash
-docker build --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
+docker build --build-arg PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331 --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
 ```
 
 Build standalone simpler simulation image (no NPU, no pypto):
@@ -201,7 +204,7 @@ Build standalone simpler simulation image (pinned commits):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c \
+  --build-arg SIMPLER_COMMIT=a8003e03d2ecdc26329189ca16584abeee085790 \
   --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
   -t simpler-hw-native-sys:sim \
   -f Dockerfile.simpler.sim.ubuntu22.04 .
@@ -218,7 +221,7 @@ Build pypto-lib simulation image (custom pypto-lib commit):
 
 ```bash
 docker build \
-  --build-arg PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218 \
+  --build-arg PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f \
   -t pypto-lib-hw-native-sys:sim \
   -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 ```
@@ -389,7 +392,8 @@ Inside the container:
 
 ```bash
 cd /opt/simpler
-python -c "import simpler; print('simpler ok')"
+python -c "from simpler.task_interface import DataType"
+mpirun -launcher fork -n 3 python tools/ci/verify_direct_mpi.py
 
 # L3 distributed/collective STs on a2a3sim (CI-aligned)
 /opt/pypto-tooling/scripts/run-simpler-l3-sim.sh distributed
@@ -415,6 +419,16 @@ python examples/advanced/allreduce.py -p a2a3 --sim
 python models/deepseek_v4_flash_dspark/decode_moe.py -p a2a3 --sim
 pytest tests/golden -v
 ```
+
+> **Known replay issue with PyPTO `9cdff3ec` and pypto-lib `a0044b21`.**
+> [PyPTO's kernel cache writer](https://github.com/hw-native-sys/pypto/blob/9cdff3ec8b36fe5895497650bb461b392c0f3331/python/pypto/runtime/device_runner.py#L360-L367)
+> includes an `_options_` hash in binary filenames.
+> [pypto-lib's replay check](https://github.com/hw-native-sys/pypto-lib/blob/a0044b21dc89d3053901088b482f0c4b64a0f05f/golden/runner.py#L677-L706)
+> still looks for the older names, so replay can discard fresh binaries and recompile.
+> With PyPTO installed, 25 `TestGeneratedCppCache` cases fail because the mock
+> compiler supplies no serializable flags. Reproduce with
+> `python -m pytest -q tests/golden/test_runner.py::TestGeneratedCppCache`.
+> The upstream unit job runs without PyPTO and skips this class.
 
 Local branch iteration (mount both worktrees; reinstall pypto only when pypto sources change):
 

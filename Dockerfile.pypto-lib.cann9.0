@@ -6,7 +6,7 @@
 # NEEDS NPU:    not to build; yes to run examples/models on a device
 # PINS:         PYPTO_LIB_COMMIT here; pypto/pto-isa/ptoas/torch come from the base image
 # VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:cann9 bash -lc 'python -c "import pypto, torch, safetensors, transformers"'
-# COST:         ~1-2 min on top of a built base; 18.9 GB
+# COST:         ~1-2 min on top of a built base, 18.9 GB on atlas, ~28 GB on amd64
 # DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
 #
 # ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
@@ -28,7 +28,7 @@
 #   - CANN 9.0.0            (installation.md: "device runs ... use CANN 9.0.0")
 #   - pypto / simpler / pto-isa / ptoas / torch
 #                            all pinned by the base image to CI defaults
-#                            (pypto d78d9fed, torch 2.10.0, ptoas v0.80,
+#                            (pypto 9cdff3ec, torch 2.10.0, ptoas v0.80,
 #                             pto-isa auto-derived from runtime/pto_isa.pin).
 #   - pypto-lib             pinned to upstream main (ci.yml follows origin HEAD).
 #   - Python deps           pypto-lib CI unit-tests installs `safetensors`;
@@ -42,12 +42,12 @@
 # Prerequisite base image (build once):
 #   docker build -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
 #
-# BUILD (defaults — pinned pypto-lib dce82b79):
+# BUILD (defaults — pinned pypto-lib a0044b21):
 #   docker build -t pypto-lib-hw-native-sys:cann9 - < Dockerfile.pypto-lib.cann9.0
 #
 # BUILD (custom pypto-lib commit):
 #   docker build \
-#     --build-arg PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218 \
+#     --build-arg PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f \
 #     -t pypto-lib-hw-native-sys:cann9 \
 #     - < Dockerfile.pypto-lib.cann9.0
 #
@@ -94,7 +94,7 @@ ARG BASE_IMAGE=pypto3-hw-native-sys:cann9
 FROM ${BASE_IMAGE}
 
 ARG INSTALL_PREFIX=/opt
-ARG PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218
+ARG PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f
 
 ENV PYPTO_LIB_DIR=${INSTALL_PREFIX}/pypto-lib
 

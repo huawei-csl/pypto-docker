@@ -11,8 +11,9 @@ SCOPE="${1:-distributed}"
 
 cd "${SIMPLER_DIR}"
 
+# L3 examples import tests.st.worker from the Simpler checkout.
 PYTEST_COMMON=(
-  pytest
+  python -m pytest
   --platform a2a3sim
   --device 0-15
   -v
@@ -35,7 +36,7 @@ case "${SCOPE}" in
       examples/workers/l3/child_memory
       examples/workers/l3/worker_chip_message_queue
       examples/workers/l3/worker_chip_orch_comm_stream
-      examples/workers/l3/per_task_runtime_env
+      examples/workers/l3/worker_runtime_env
     )
     ;;
   all)

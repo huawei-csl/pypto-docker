@@ -8,7 +8,7 @@
 # PINS:         PYPTO_COMMIT, PTOAS_VERSION (pto-isa auto from runtime/pto_isa.pin);
 #               after a bump run scripts/dockerfile-sync-check.sh
 # VERIFY BUILD: docker run --rm pypto3-hw-native-sys:sim bash -lc 'python -c "import pypto" && ptoas --version'
-# COST:         10.6 GB
+# COST:         ~11 GB on amd64
 # DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
 # ----------------------------------------------------------------------------
 #
@@ -50,7 +50,7 @@
 #   pytest tests/st/runtime/cross_core/test_cross_core.py -v --forked --platform=a5sim
 #
 # EXAMPLES (inside container, copy/paste one-liners):
-#   cd /opt/pypto && python examples/beginner/01_hello_world.py
+#   cd /opt/pypto && python examples/basics/01_hello_world.py
 #   cd /opt/pypto && python examples/models/01_ffn.py
 #
 # EXPECTED OUTPUT WHEN EXAMPLES SUCCEED:
@@ -170,7 +170,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Clone pypto with submodules so runtime/simpler sources are present. Private
 # forks should use Dockerfile.hw-native-sys.sim.local instead.
 ARG PYPTO_REPOSITORY=https://github.com/hw-native-sys/pypto.git
-ARG PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b
+ARG PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331
 RUN git clone --filter=blob:none "${PYPTO_REPOSITORY}" "${PYPTO_DIR}" && \
     if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
       git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \

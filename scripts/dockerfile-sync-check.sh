@@ -10,7 +10,8 @@
 #   ./scripts/dockerfile-sync-check.sh
 #   bash /path/to/pypto-docker/scripts/dockerfile-sync-check.sh
 #
-# Exit code: 0 = all pins current; 1 = drift detected (or network/clone failure).
+# Exit code: 0 = all checked pins current, 1 = drift detected.
+# A network or clone failure can also return a nonzero git exit code.
 #
 # Repos checked (fresh clones, --depth 1):
 #   pypto, simpler, pypto-lib  (hw-native-sys)
@@ -67,7 +68,6 @@ TMPDIR_CHECK="$(mktemp -d)"
 trap 'rm -rf "$TMPDIR_CHECK"' EXIT
 
 info "=== Cloning fresh upstream into $TMPDIR_CHECK (this is the source of truth) ==="
-clone "$TMPDIR_CHECK/pypto"   "https://github.com/hw-native-sys/pypto.git"
 # pypto's runtime/ is the simpler submodule — its pto_isa.pin lives there, so
 # the pypto clone must be recursive to surface runtime/pto_isa.pin.
 clone_recursive "$TMPDIR_CHECK/pypto" "https://github.com/hw-native-sys/pypto.git"
@@ -114,13 +114,18 @@ echo
 check_pin() {
   local label="$1" file="$2" upstream="$3"
   local cur
-  cur="$(grep -oP "${label}=\K[0-9a-f]{40}" "$file" | head -1 || true)"
-  if [[ "$cur" == "$upstream" ]]; then
-    ok "  OK   $label in $file ($(basename "$file"))"
-  elif [[ -z "$cur" ]]; then
-    warn "  SKIP $label in $file — no pinned SHA found (auto-derived / default 'main'?)"
+  # A --build-arg example can precede a different (or missing) default.
+  cur="$(sed -n "s/^ARG ${label}=//p" "$file")"
+  if [[ "${4:-}" == auto && -z "$cur" ]] && grep -qx "ARG ${label}=" "$file"; then
+    ok "  OK   $label in $(basename "$file") derives from pto_isa.pin"
+  elif [[ "$cur" == "$upstream" && "$cur" =~ ^[0-9a-f]{40}$ ]]; then
+    ok "  OK   $label in $(basename "$file")"
   else
-    err "  DRIFT $label in $file: pinned ${cur:0:12}, upstream ${upstream:0:12}"
+    err "  DRIFT $label in $file: pinned ${cur:-<missing>}, upstream ${upstream:0:12}"
+    DRIFT=1
+  fi
+  if grep -oP "^#.*\b${label}=\K[0-9a-f]{40}" "$file" | grep -vxF "$upstream" >/dev/null; then
+    err "  DRIFT $label example in $(basename "$file") differs from upstream"
     DRIFT=1
   fi
 }
@@ -150,7 +155,7 @@ check_ptoa() {
   else
     pattern="${label}=\K[0-9a-f]{64}"
   fi
-  cur="$(grep -oP "$pattern" "$file" | head -1 || true)"
+  cur="$(grep -oP "^ARG ${pattern}$" "$file" | head -1 || true)"
   if [[ "$cur" == "$upstream" ]]; then
     ok "  OK   $label in $(basename "$file")"
   else
@@ -167,16 +172,10 @@ for f in Dockerfile.hw-native-sys.cann9.0 Dockerfile.hw-native-sys.a5.cann9.0; d
 done
 # Sim image installs the x86_64 wheel (SHA256 != tarball SHA): verify the
 # wheel digest equals versions.env PTOAS_SHA256_X86_64.
-SIM_WHEEL_SHA="$(grep -oP 'PTOAS_WHEEL_SHA256=\K[0-9a-f]{64}' "$REPO_ROOT/Dockerfile.hw-native-sys.sim.ubuntu22.04" | head -1 || true)"
-if [[ "$SIM_WHEEL_SHA" == "$PTOAS_X86_64_UP" ]]; then
-  ok "  OK   PTOAS_WHEEL_SHA256 (sim) == versions.env x86_64"
-else
-  err "  DRIFT PTOAS_WHEEL_SHA256 (sim): pinned ${SIM_WHEEL_SHA:0:12}, versions.env x86_64 ${PTOAS_X86_64_UP:0:12}"
-  DRIFT=1
-fi
+SIM_F="$REPO_ROOT/Dockerfile.hw-native-sys.sim.ubuntu22.04"
+check_ptoa PTOAS_WHEEL_SHA256 "$SIM_F" "$PTOAS_X86_64_UP"
 # The sim image must derive the wheel filename from PTOAS_VERSION (checked
 # below), so a version bump cannot leave a stale hardcoded filename behind.
-SIM_F="$REPO_ROOT/Dockerfile.hw-native-sys.sim.ubuntu22.04"
 check_ptoa PTOAS_VERSION "$SIM_F" "$PTOAS_VERSION_UP"
 if grep -q 'ptoas-${PTOAS_VERSION#v}-cp310' "$SIM_F"; then
   ok "  OK   sim wheel filename derived from PTOAS_VERSION"
@@ -207,17 +206,24 @@ done
 # There are TWO independent pto-isa truths:
 #   - pypto's  runtime/pto_isa.pin  -> pypto-based images (hw-native-sys,
 #     pypto-lib).
-#   - simpler's pto_isa.pin         -> simpler-based images (simpler.cann9.0,
-#     simpler.sim), which auto-derive at build time.
-# The hw-native-sys / hw-native-sys.sim images auto-derive from the cloned
-# pypto's runtime/pto_isa.pin at build time (PTO_ISA_COMMIT empty) -> SKIP.
+#   - simpler's pto_isa.pin         -> standalone Simpler images.
+# Only the Simpler simulator and PyPTO images default to an empty ARG.
 # ---------------------------------------------------------------------------
 check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.cann9.0" "$PTO_ISA_SIMPLER_UP"
 check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.a5.cann9.0" "$PTO_ISA_SIMPLER_UP"
-check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.sim.ubuntu22.04" "$PTO_ISA_SIMPLER_UP"
+check_pin PTO_ISA_COMMIT "$REPO_ROOT/Dockerfile.simpler.sim.ubuntu22.04" "$PTO_ISA_SIMPLER_UP" auto
 
-# hw-native-sys / hw-native-sys.sim auto-derive pto-isa from the cloned repo at
-# build time (PTO_ISA_COMMIT= empty), so no pin check needed there.
+for f in Dockerfile.hw-native-sys{.cann9.0,.a5.cann9.0,.sim.ubuntu22.04}; do
+  check_pin PTO_ISA_COMMIT "$REPO_ROOT/$f" "$PTO_ISA_PYPTO_UP" auto
+done
+
+# Directory renames otherwise break the installed helper at pytest collection.
+while read -r target; do
+  if [[ ! -d "$TMPDIR_CHECK/simpler/$target" ]]; then
+    err "  DRIFT run-simpler-l3-sim.sh targets missing directory $target"
+    DRIFT=1
+  fi
+done < <(grep -oE 'examples/workers/l3/[[:alnum:]_-]+' "$REPO_ROOT/scripts/run-simpler-l3-sim.sh" | sort -u)
 
 # ---------------------------------------------------------------------------
 # Build-input + torch pins (pypto-based images).
@@ -265,6 +271,19 @@ if [[ -n "$TORCH_PIN_UP" ]]; then
   done
 else
   warn "  SKIP torch pin — TORCH_PIN not found in pypto setup-ci-job"
+fi
+
+# pypto-lib's A5 device job overrides the base PyPTO Torch version.
+LIB_A5_TORCH="$(grep -oP "torch-version:.*matrix\.platform == 'a5' && '\Ktorch==[^']+" \
+  "$TMPDIR_CHECK/pypto-lib/.github/workflows/ci.yml" || true)"
+if [[ -z "$LIB_A5_TORCH" ]]; then
+  err "  DRIFT pypto-lib A5 torch pin missing from the CI matrix. Check the device job."
+  DRIFT=1
+elif grep -Fq "pip install \"${LIB_A5_TORCH}\"" "$REPO_ROOT/Dockerfile.pypto-lib.a5.cann9.0"; then
+  ok "  OK   $LIB_A5_TORCH in Dockerfile.pypto-lib.a5.cann9.0"
+else
+  err "  DRIFT Dockerfile.pypto-lib.a5.cann9.0: device CI expects $LIB_A5_TORCH"
+  DRIFT=1
 fi
 
 # simpler pins its own floor, not pypto's set: nanobind is capped below 3 in

@@ -6,9 +6,10 @@
 # BUILD:        ./scripts/build-sim-images.sh simpler   (build context = this repo: it COPYs scripts/run-simpler-l3-sim.sh)
 # NEEDS NPU:    never; safe to build and run on any machine, no queue
 # PINS:         SIMPLER_COMMIT (pto-isa auto from simpler's pto_isa.pin unless PTO_ISA_COMMIT is set);
+#               MPICH and mpi4py from tools/ci/direct-mpi-requirements.txt at SIMPLER_COMMIT
 #               after a bump run scripts/dockerfile-sync-check.sh
-# VERIFY BUILD: docker run --rm simpler-hw-native-sys:sim bash -lc 'python -c "import simpler"'
-# COST:         5.0 GB
+# VERIFY BUILD: docker run --rm simpler-hw-native-sys:sim bash -lc 'python -c "from simpler.task_interface import DataType"'
+# COST:         ~5.2 GB on amd64
 # DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
 # ----------------------------------------------------------------------------
 #
@@ -27,28 +28,29 @@
 #
 # BUILD (pinned commits):
 #   docker build \
-#     --build-arg SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c \
+#     --build-arg SIMPLER_COMMIT=a8003e03d2ecdc26329189ca16584abeee085790 \
 #     --build-arg PTO_ISA_COMMIT=0beeffddf404c17dc7ff26e88c3e90bee1e3413a \
 #     -t simpler-hw-native-sys:sim \
 #     -f Dockerfile.simpler.sim.ubuntu22.04 .
 #
 # RUN:
-#   docker run --rm -it --shm-size=4g simpler-hw-native-sys:sim
+#   docker run --rm -it --shm-size=8g simpler-hw-native-sys:sim
 #
 # QUICK CHECKS INSIDE CONTAINER:
 #   cd /opt/simpler
-#   python -c "import simpler; print('simpler ok')"
-#   pytest tests/ut -m "not requires_hardware" -v --clone-protocol https
+#   python -c "from simpler.task_interface import DataType"
+#   mpirun -launcher fork -n 3 python tools/ci/verify_direct_mpi.py
+#   python -m pytest tests/ut -m "not requires_hardware" -v
 #
 # SIM STs (mirrors simpler CI _st-sim-a2a3.yml — build target build_package_sim):
 #   cd /opt/simpler
-#   pytest examples tests/st \
+#   python -m pytest examples tests/st \
 #     --platform a2a3sim --device 0-15 -v \
 #     --pto-session-timeout 600 --require-pto-isa --manual include
 #
 # L3 DISTRIBUTED / COLLECTIVE examples (subset; same flags):
 #   cd /opt/simpler
-#   pytest examples/workers/l3/allreduce \
+#   python -m pytest examples/workers/l3/allreduce \
 #     --platform a2a3sim --device 0-15 -v \
 #     --pto-session-timeout 600 --require-pto-isa --manual include
 #
@@ -57,8 +59,9 @@
 #   /opt/pypto-tooling/scripts/run-simpler-l3-sim.sh all
 #
 # LOCAL BRANCH (mount workspace simpler/ over /opt/simpler):
-#   docker run --rm -it --shm-size=4g -v /path/to/simpler:/opt/simpler simpler-hw-native-sys:sim
-#   cd /opt/simpler && pip install --no-build-isolation -e '.[test]'
+#   docker run --rm -it --shm-size=8g -v /path/to/simpler:/opt/simpler simpler-hw-native-sys:sim
+#   cd /opt/simpler && pip install --no-build-isolation --config-settings=build.targets=build_package_sim \
+#     --config-settings="cmake.define.MPI_CXX_COMPILER=$(command -v mpicxx)" -e '.[test]'
 #   /opt/pypto-tooling/scripts/run-simpler-l3-sim.sh distributed
 
 ARG UBUNTU_VERSION=22.04
@@ -131,7 +134,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
     pip install \
       torch --index-url https://download.pytorch.org/whl/cpu
 
-ARG SIMPLER_COMMIT=a8e2a4e567980bdd4c871999019489a92f85188c
+ARG SIMPLER_COMMIT=a8003e03d2ecdc26329189ca16584abeee085790
 
 # Clone simpler at a pinned commit (blobless clone supports arbitrary SHAs).
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/simpler.git "${SIMPLER_DIR}" && \
@@ -163,12 +166,18 @@ RUN if [ -z "${PTO_ISA_COMMIT}" ]; then \
 
 ENV PTO_ISA_ROOT=${PTO_ISA_DIR}
 
+# Linux L3 workers use Direct MPI. The MPICH wheel installs libmpi in /usr/local/lib.
+ENV LD_LIBRARY_PATH=/usr/local/lib
+
 # Match simpler CI's sim jobs: build the sim runtimes explicitly
 # (build_package_sim covers both a2a3sim and a5sim, which is what this
 # dual-platform image needs) with the '[test]' extra, no PTO_ISA cmake pin.
 RUN --mount=type=cache,target=/root/.cache/pip \
     rm -rf ./build && \
-    pip install --no-build-isolation --config-settings=build.targets=build_package_sim '.[test]'
+    pip install --only-binary=:all: -r tools/ci/direct-mpi-requirements.txt && \
+    pip install --no-build-isolation --config-settings=build.targets=build_package_sim \
+      --config-settings="cmake.define.MPI_CXX_COMPILER=$(command -v mpicxx)" '.[test]' && \
+    mpirun -launcher fork -n 3 python tools/ci/verify_direct_mpi.py
 
 # Helper script for L3 sim pytest (optional; copy from build context when present).
 ARG TOOLING_DIR=${INSTALL_PREFIX}/pypto-tooling

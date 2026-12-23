@@ -4,9 +4,9 @@
 # BASE:         pypto3-hw-native-sys:a5  (BASE_IMAGE; build it first)
 # BUILD:        docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
 # NEEDS NPU:    not to build; yes to run examples/models on a device
-# PINS:         PYPTO_LIB_COMMIT here; pypto/pto-isa/ptoas/torch come from the base image
-# VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:a5 bash -lc 'python -c "import pypto, torch, safetensors, transformers"'
-# COST:         ~1-2 min on top of a built base; ~33 GB on amd64
+# PINS:         PYPTO_LIB_COMMIT and torch==2.14.1+cpu for the A5 device job. The base supplies pypto/pto-isa/ptoas.
+# VERIFY BUILD: docker run --rm pypto-lib-hw-native-sys:a5 python -c "import pypto, torch, safetensors, transformers; assert torch.__version__ == '2.14.1+cpu'"
+# COST:         ~2 min on top of a built base, ~34 GB on amd64
 # DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
 #
 # ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
@@ -26,10 +26,11 @@
 #
 # Alignment with pypto-lib repo (docs/get-started/installation.md + .github/):
 #   - CANN 9.3.0-beta.1     (950 base image; A5 URMA toolchain)
-#   - pypto / simpler / pto-isa / ptoas / torch
-#                            all pinned by the base image to CI defaults
-#                            (pypto ec23fead, torch 2.10.0, ptoas v0.80,
+#   - pypto / simpler / pto-isa / ptoas
+#                            pinned by the base image to CI defaults
+#                            (pypto 9cdff3ec, ptoas v0.80,
 #                             pto-isa auto-derived from runtime/pto_isa.pin).
+#   - torch                 2.14.1+cpu for pypto-lib's A5 device job.
 #   - pypto-lib             pinned to upstream main (ci.yml follows origin HEAD).
 #   - Python deps           pypto-lib CI unit-tests installs `safetensors`;
 #                            model scripts (qwen3_14b, deepseek_v4_*) import
@@ -42,12 +43,12 @@
 # Prerequisite base image (build once):
 #   docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
 #
-# BUILD (defaults — pinned pypto-lib dce82b79):
+# BUILD (defaults — pinned pypto-lib a0044b21):
 #   docker build -t pypto-lib-hw-native-sys:a5 - < Dockerfile.pypto-lib.a5.cann9.0
 #
 # BUILD (custom pypto-lib commit):
 #   docker build \
-#     --build-arg PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218 \
+#     --build-arg PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f \
 #     -t pypto-lib-hw-native-sys:a5 \
 #     - < Dockerfile.pypto-lib.a5.cann9.0
 #
@@ -93,8 +94,13 @@
 ARG BASE_IMAGE=pypto3-hw-native-sys:a5
 FROM ${BASE_IMAGE}
 
+# Only this layer follows pypto-lib's A5 device matrix in .github/workflows/ci.yml.
+# Install before the source checkout so updates to PYPTO_LIB_COMMIT reuse the wheel.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    python -m pip install "torch==2.14.1+cpu" --index-url https://download.pytorch.org/whl/cpu
+
 ARG INSTALL_PREFIX=/opt
-ARG PYPTO_LIB_COMMIT=dce82b79c9d8808b639cddd24d45d018ea05a218
+ARG PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f
 
 ENV PYPTO_LIB_DIR=${INSTALL_PREFIX}/pypto-lib
 
@@ -113,8 +119,6 @@ RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto-lib.git 
 #     numpy safetensors`).
 #   - transformers: imported by models/qwen3_14b, models/deepseek_v4_*, and
 #     the serving test harness.
-# torch is NOT installed here — the base image already pins torch==2.10.0
-# (CPU wheel), matching pypto-lib CI's device jobs (torch-version: 'torch==2.10.0').
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install "safetensors" "transformers"
 

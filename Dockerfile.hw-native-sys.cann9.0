@@ -11,7 +11,7 @@
 #               after a bump run scripts/dockerfile-sync-check.sh
 # VERIFY BUILD: docker run --rm pypto3-hw-native-sys:cann9 bash -lc 'python -c "import pypto" && ptoas --version'
 #               (no device flags = touches no card, so no queue needed)
-# COST:         ~9 min on an atlas host with a warm BuildKit cache; 18.6 GB
+# COST:         ~9 min and 18.6 GB on an atlas host with a warm BuildKit cache, ~27 GB on amd64
 # DOCS:         README.md, AGENTS.md, TASK_QUEUE.md, dockerfile_skills/SKILL.md
 #
 # ⚠ NPU HOSTS (hng-atlas01/02/03): every command below that touches a card
@@ -64,7 +64,7 @@
 # BUILD (CANN 9.3/950 override is NOT supported in this a2a3 file; use the A5 Dockerfile)
 #
 # BUILD (custom prefix / pinned pto-isa / different commit):
-#   docker build --build-arg PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
+#   docker build --build-arg PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331 -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
 #
 #
 # OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
@@ -86,7 +86,7 @@
 # COMMANDS INSIDE CONTAINER — mirrors pypto PR CI suites (.github/workflows/ci-full.yml,
 #   driven by tests/ci/suites.py). Direct (unqueued) form; on queue hosts wrap the
 #   device command with task-submit (see TASK_QUEUE.md).
-#   INSTALL_PREFIX=/opt, CANN_VERSION=9.0.0. CANN env is sourced from bash.bashrc.
+#   INSTALL_PREFIX=/opt, CANN_VERSION=9.0.0. The image sets the CANN environment via ENV.
 #   Device lists are inlined below (change 0,1,2,3 / 0 to match your host).
 #   PTO-ISA: image auto-derives from runtime/pto_isa.pin (currently 0beeffddf404c17dc7ff26e88c3e90bee1e3413a)
 #   unless PTO_ISA_COMMIT was overridden at build.
@@ -131,20 +131,22 @@
 #     tests/st/codegen/torch/test_torch_codegen_paged_attention.py -v \
 #     -m "not multi_card" --precompile-workers=16 --strict-case-discovery \
 #     --device=0 --platform=a2a3
-#   # Torch-NPU kernel suite (CI installs torch-npu; needs TORCH_DEVICE_BACKEND_AUTOLOAD=0):
+#   # Torch-NPU kernel suite requires CI's torch-npu==2.10.0.post8 and pypto._torch_npu
+#   # adapter. This CPU Torch image does not install those optional components.
 #   TORCH_DEVICE_BACKEND_AUTOLOAD=0 python -m pytest tests/st/runtime/kernel -v \
 #     -m "not multi_card" --forked --device=0 --platform=a2a3
-#   # CI also builds hicann/shmem (v1.3.5) for the two-rank KERNEL SHMEM suite
-#   # (tests/st/runtime/kernel/ci_gloo_shmem.sh), which is not baked into this image.
+#   # CI pairs that wheel with hicann/shmem v1.6.1 for the two-rank KERNEL SHMEM suite
+#   # (tests/st/runtime/kernel/ci_gloo_shmem.sh). Install SHMEM separately for that suite.
 #
 #   # --- dist-system-tests (job: dist-system-tests; HCCL, bare-metal in CI) ---
 #   # CI runs without a GHA container; in Docker use --pid=host (see RUN block).
-#   # Set LD_PRELOAD before running (not image-wide — would break VS Code attach):
-#   export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so
-#   python -m pytest tests/st/distributed -v -n 2 --device-group-size 2 --device="0,1,2,3" --ignore=tests/st/distributed/test_l2_multi_orch.py --platform=a2a3
+#   # Scope LD_PRELOAD to the test process inside the job.
+#   LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so \
+#     python -m pytest tests/st/distributed -v -n 2 --device-group-size 2 --device="0,1,2,3" --ignore=tests/st/distributed/test_l2_multi_orch.py --platform=a2a3
 #   # Multi-card cases outside tests/st/distributed (2 cards per worker):
-#   python -m pytest tests/st/examples tests/st/harness tests/st/runtime -v -m multi_card \
-#     --ignore=tests/st/runtime/vpto --device="0,1" --platform=a2a3
+#   LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so \
+#     python -m pytest tests/st/examples tests/st/harness tests/st/runtime -v -m multi_card \
+#       --ignore=tests/st/runtime/vpto --device="0,1" --platform=a2a3
 #   # DFX spot checks (still part of Shard A / isolated suites):
 #   python -m pytest tests/st/runtime/framework_and_models/test_perf_swimlane.py -v --device=0 --platform=a2a3 --enable-chip-swimlane --precompile-workers=8
 #   python -m pytest tests/st/runtime/scheduling -v -m swimlane --device=0 --platform=a2a3 --enable-chip-swimlane --precompile-workers=8 --strict-case-discovery
@@ -159,14 +161,15 @@
 #   # --- simpler runtime (submodule; extra docker workflows — not pypto ci.yml jobs) ---
 #   cd /opt/pypto/runtime
 #   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .   # after editing runtime sources (targets as at build)
-#   pytest tests/ut -m "not requires_hardware" -v --clone-protocol https
-#   pytest tests -m requires_hardware --platform a2a3 --device 0,1,2,3 -v --ignore=tests/ut/py/test_worker/test_dynamic_alloc_hw.py --ignore=tests/ut/py/test_worker/test_platform_comm.py
-#   pytest tests/st/a2a3/ -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --clone-protocol https --require-pto-isa
+#   python -m pytest tests/ut -m "not requires_hardware" -v
+#   python -m pytest tests -m requires_hardware --platform a2a3 --device 0,1,2,3 -v --ignore=tests/ut/py/test_worker/hardware/test_dynamic_alloc_hw.py --ignore=tests/ut/py/test_worker/hardware/test_platform_comm.py
+#   python -m pytest tests/st/a2a3/ -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --require-pto-isa
 #   # HCCL UT + L3 examples — container MUST use --pid=host.
-#   # LD_PRELOAD is NOT set image-wide (would break VS Code attach). Set it in your shell first:
-#   export LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so
-#   pytest tests/ut/py/test_worker/test_dynamic_alloc_hw.py tests/ut/py/test_worker/test_platform_comm.py -m requires_hardware --platform a2a3 --device 0,1,2,3 -v
-#   pytest examples/workers/l3/ tests/st/worker/comm_domain/deferred_notify tests/st/worker/comm_domain/async_notify examples/a2a3/tensormap_and_ringbuffer/sdma_async_completion_demo -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --clone-protocol https --require-pto-isa
+#   # Scope LD_PRELOAD to the test process inside the job.
+#   LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so \
+#     python -m pytest tests/ut/py/test_worker/hardware/test_dynamic_alloc_hw.py tests/ut/py/test_worker/hardware/test_platform_comm.py -m requires_hardware --platform a2a3 --device 0,1,2,3 -v
+#   LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so \
+#     python -m pytest examples/workers/l3/ tests/st/worker/comm_domain/deferred_notify tests/st/worker/comm_domain/async_notify examples/a2a3/tensormap_and_ringbuffer/sdma_async_completion_demo -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --require-pto-isa
 
 # ARG before FROM: drives the base image tag.
 # This file is the A2/A3 (910B) image; CANN_SOC defaults to 910b. A5/950 images
@@ -250,7 +253,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Clone pypto at the pinned commit (changing PYPTO_COMMIT busts the layer cache automatically).
 # Uses a blobless clone (--filter=blob:none) so any commit SHA can be checked out;
 # GitHub does not allow shallow-fetching arbitrary SHAs directly.
-ARG PYPTO_COMMIT=d78d9fedcd659c519a91b10b2dc77cbc6fa49a7b
+ARG PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto.git "${PYPTO_DIR}" && \
     if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
       git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \
@@ -305,8 +308,8 @@ ENV PTO_ISA_ROOT=${PTO_ISA_DIR}
 # PR #2291). The wheel is CPython 3.10-only (cp310 ABI tag), so it is
 # installed into a dedicated python3.10 venv; the base image is Python 3.12.
 #
-# PYTHONPATH must be scrubbed for every call into this venv. CANN 9.2.0-950
-# ships its own ptoas (0.65) in ascend-toolkit/latest/python/site-packages, and
+# PYTHONPATH must be scrubbed for every call into this venv. CANN 9.3.0-beta.1-950
+# ships its own ptoas (0.69) in ascend-toolkit/latest/python/site-packages, and
 # the base image puts that directory on PYTHONPATH — ahead of the venv's own
 # site-packages, so `import ptoas` resolves to CANN's copy, not the pinned
 # wheel. CANN's copy then tries to build its native core on import and dies on

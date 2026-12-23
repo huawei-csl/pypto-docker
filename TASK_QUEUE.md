@@ -49,7 +49,7 @@ task-submit --device auto --max-time 1800 --timeout 0 \
 # D. Distributed (HCCL) test through the queue — 2 cards
 task-submit --device auto --device-num 2 --max-time 3600 --timeout 0 \
   --run 'cd /opt/pypto && LD_PRELOAD=$CANN_HOME/arch-linux/lib64/libhccl.so \
-         pytest tests/st/distributed/collectives/test_l3_allreduce.py::TestL3AllReduce::test_allreduce[2] \
+         pytest "tests/st/distributed/collectives/test_l3_allreduce.py::test_allreduce[l3_mesh_allreduce_p2]" \
          -v --device=$TASK_DEVICE'
 ```
 
@@ -199,23 +199,25 @@ For HCCL collectives, use the following settings in addition to §3's flags.
    `${CANN_HOME}` expands at job-run time too).
 3. Request the number of cards the test needs with `--device auto --device-num N`.
 
-Verified — 2-card L3 allreduce:
+The following allreduce commands use the current PyPTO case names. The reported device timings come from the earlier queue verification.
+
+Run the two-card case in a queue-joined container.
 
 ```bash
 task-submit --device auto --device-num 2 --max-time 3600 --timeout 0 \
   --run 'cd /opt/pypto && LD_PRELOAD=$CANN_HOME/arch-linux/lib64/libhccl.so \
-         pytest tests/st/distributed/collectives/test_l3_allreduce.py::TestL3AllReduce::test_allreduce[2] \
+         pytest "tests/st/distributed/collectives/test_l3_allreduce.py::test_allreduce[l3_mesh_allreduce_p2]" \
          -v --device=$TASK_DEVICE'
 ```
 
 Observed: locks acquired on **0 and 1** → `1 passed, 2 warnings in 38.96s` → locks released.
 
-Verified — 4-card case of the same file (separate grant, because the case needs exactly 4):
+Request a separate grant for the four-card case.
 
 ```bash
 task-submit --device auto --device-num 4 --max-time 3600 --timeout 0 \
   --run 'cd /opt/pypto && LD_PRELOAD=$CANN_HOME/arch-linux/lib64/libhccl.so \
-         pytest tests/st/distributed/collectives/test_l3_allreduce.py::TestL3AllReduce::test_allreduce[4] \
+         pytest "tests/st/distributed/collectives/test_l3_allreduce.py::test_allreduce[l3_mesh_allreduce_p4]" \
          -v --device=$TASK_DEVICE'
 ```
 
@@ -235,7 +237,7 @@ task-submit --device auto --device-num 4 --max-time 3600 --timeout 0 \
 ```
 
 > Platform note: STs are gated by `@pytest.mark.platforms(...)`. A test that does not
-> declare your `--platform` (e.g. `-platform a2a3`) is **deselected** — pytest exits **5**
+> declare your `--platform` (e.g. `--platform a2a3`) is **deselected** — pytest exits **5**
 > with "N deselected / 0 selected". Confirm with `--collect-only` before assuming a failure.
 
 ### A5 URMA smoke test
