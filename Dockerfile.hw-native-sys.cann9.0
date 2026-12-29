@@ -32,7 +32,7 @@
 #   PYPTO_COMMIT    (default: full SHA of github main) — must exist on github.com/hw-native-sys/pypto
 #                   Use 40-char SHA when pinning an older commit (GitHub fetch rejects short SHAs).
 #   PTO_ISA_COMMIT  (default: auto)     — pto-isa commit; auto-derived from runtime/pto_isa.pin if not set
-#   PTOAS_VERSION   (default: v0.80)    — PTOAS release (must match pypto CI)
+#   PTOAS_VERSION   (default: v0.85)    — PTOAS release (must match pypto CI)
 #   BUILD_TARGETS   (default: build_package_a2a3;build_package_sim)
 #                   runtime targets
 #
@@ -64,7 +64,7 @@
 # BUILD (CANN 9.3/950 override is NOT supported in this a2a3 file; use the A5 Dockerfile)
 #
 # BUILD (custom prefix / pinned pto-isa / different commit):
-#   docker build --build-arg PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331 -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
+#   docker build --build-arg PYPTO_COMMIT=3a621b90ad1391741ab2a878a6580877587b108b -t pypto3-hw-native-sys:cann9 - < Dockerfile.hw-native-sys.cann9.0
 #
 #
 # OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
@@ -88,7 +88,7 @@
 #   device command with task-submit (see TASK_QUEUE.md).
 #   INSTALL_PREFIX=/opt, CANN_VERSION=9.0.0. The image sets the CANN environment via ENV.
 #   Device lists are inlined below (change 0,1,2,3 / 0 to match your host).
-#   PTO-ISA: image auto-derives from runtime/pto_isa.pin (currently 0beeffddf404c17dc7ff26e88c3e90bee1e3413a)
+#   PTO-ISA: image auto-derives from runtime/pto_isa.pin (currently 755ef847716d6270484636953c6b0c418285447a)
 #   unless PTO_ISA_COMMIT was overridden at build.
 #
 #   cd /opt/pypto
@@ -96,21 +96,21 @@
 #   python -c "import pypto; print('pypto ok')"
 #   which ptoas; ptoas --version
 #
-#   # --- ut-host (job: unit-tests; CPU only, no NPU) ---
+#   # --- ut-host (CPU only) ---
 #   python -m pytest tests/ut tests/lint -n 32 -v
 #   # ut-ptoas (supplementary, CPU): codegen UTs that need the pinned PTOAS:
 #   python -m pytest tests/ut/codegen -v -m ptoas_compile --require-ptoas -n 16
 #
-#   # --- st-codegen (job: codegen-tests; CPU, no device / no ptoas / no pto-isa) ---
-#   # test_torch_codegen_paged_attention excluded here (runs in system-tests-direct on NPU).
+#   # --- st-codegen (CPU only) ---
+#   # Paged attention runs in st-a2a3-shard-b on NPU.
 #   python -m pytest tests/st/codegen -v --codegen-only -n 16 --ignore=tests/st/codegen/torch/test_torch_codegen_paged_attention.py
 #
 #   # --- clang-tidy (job: clang-tidy; CPU in CI) ---
 #   python tests/lint/clang_tidy.py --strict-version --jobs=$(nproc)
 #
-#   # --- system-tests (job: system-tests; NPU in CI) ---
-#   # CI runs two-phase (card-free prepare, then device execute); the direct
-#   # single-process forms below are the container equivalents with free cards.
+#   # --- st-a2a3-shard-a (NPU) ---
+#   # CI streams prepared cases to device workers. The commands below run
+#   # the same selections directly with one device.
 #   # Shard A — examples + harness + runtime (excludes ops/cross_core/kernel/vpto/graph_exec):
 #   python -m pytest tests/st/examples tests/st/harness tests/st/runtime -v \
 #     -m "not multi_card" \
@@ -119,26 +119,28 @@
 #     --ignore=tests/st/runtime/framework_and_models/test_graph_execution.py \
 #     --deselect=tests/st/runtime/framework_and_models/test_jit.py::TestJITExecution::test_persistent_cache_across_processes \
 #     --precompile-workers=16 --strict-case-discovery --device=0 --platform=a2a3
-#   # Isolated-process suite — graph execution, cross-process JIT cache, L2 multi-orch:
-#   python -m pytest tests/st/runtime/framework_and_models/test_graph_execution.py \
+#   # st-a2a3-isolated and st-a2a3-torch-npu both require torch-npu==2.10.0.post8
+#   # and the pypto._torch_npu adapter. Install these separately for those suites.
+#   TORCH_DEVICE_BACKEND_AUTOLOAD=0 python -m pytest \
+#     tests/st/runtime/framework_and_models/test_graph_execution.py \
 #     tests/st/runtime/framework_and_models/test_jit.py::TestJITExecution::test_persistent_cache_across_processes \
-#     tests/st/distributed/test_l2_multi_orch.py -v -m "not multi_card" \
-#     --forked --device=0 --platform=a2a3
+#     tests/st/distributed/test_l2_multi_orch.py tests/st/runtime/kernel/test_torch_interop.py \
+#     -v -m "not multi_card" --forked --device=0 --platform=a2a3
 #
-#   # --- system-tests-direct (job: system-tests-direct; NPU in CI) ---
+#   # --- st-a2a3-shard-b (NPU) ---
 #   # Shard B — ops + cross_core + paged-attention codegen golden:
 #   python -m pytest tests/st/runtime/ops tests/st/runtime/cross_core \
 #     tests/st/codegen/torch/test_torch_codegen_paged_attention.py -v \
 #     -m "not multi_card" --precompile-workers=16 --strict-case-discovery \
 #     --device=0 --platform=a2a3
-#   # Torch-NPU kernel suite requires CI's torch-npu==2.10.0.post8 and pypto._torch_npu
-#   # adapter. This CPU Torch image does not install those optional components.
+#   # st-a2a3-torch-npu excludes the interop tests run in st-a2a3-isolated.
 #   TORCH_DEVICE_BACKEND_AUTOLOAD=0 python -m pytest tests/st/runtime/kernel -v \
+#     --ignore=tests/st/runtime/kernel/test_torch_interop.py \
 #     -m "not multi_card" --forked --device=0 --platform=a2a3
-#   # CI pairs that wheel with hicann/shmem v1.6.1 for the two-rank KERNEL SHMEM suite
+#   # CI pairs torch-npu with hicann/shmem v1.6.1 for the two-rank KERNEL SHMEM suite
 #   # (tests/st/runtime/kernel/ci_gloo_shmem.sh). Install SHMEM separately for that suite.
 #
-#   # --- dist-system-tests (job: dist-system-tests; HCCL, bare-metal in CI) ---
+#   # --- st-a2a3-dist (HCCL, bare-metal in CI) ---
 #   # CI runs without a GHA container; in Docker use --pid=host (see RUN block).
 #   # Scope LD_PRELOAD to the test process inside the job.
 #   LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so \
@@ -156,14 +158,16 @@
 #   # pre-commit: pre-commit run --all-files  (job: pre-commit; needs .git checkout hooks)
 #   # pypto-lib-model: clones pypto-lib and runs tests/ci/pypto_lib_models.json
 #   #   qwen3_14b (1 card) / deepseek_v4_flash_mtp, deepseek_v4_flash_dspark (2 cards)
-#   # system-tests-a5sim / a2a3sim: x86 simulator jobs (out of scope for this 910B image)
+#   # test-sim runs both simulators on x86. See Dockerfile.hw-native-sys.sim.ubuntu22.04.
 #
 #   # --- simpler runtime (submodule; extra docker workflows — not pypto ci.yml jobs) ---
 #   cd /opt/pypto/runtime
 #   pip install --no-build-isolation --config-settings "build.targets=build_package_a2a3;build_package_sim" .   # after editing runtime sources (targets as at build)
 #   python -m pytest tests/ut -m "not requires_hardware" -v
 #   python -m pytest tests -m requires_hardware --platform a2a3 --device 0,1,2,3 -v --ignore=tests/ut/py/test_worker/hardware/test_dynamic_alloc_hw.py --ignore=tests/ut/py/test_worker/hardware/test_platform_comm.py
-#   python -m pytest tests/st/a2a3/ -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --require-pto-isa
+#   # The RDMA defer-wait case requires a pair with a RoCE route.
+#   python -m pytest tests/st/a2a3/ --ignore=tests/st/a2a3/host_build_graph/rdma_defer_wait \
+#     -v --platform a2a3 --device 0,1,2,3 --pto-session-timeout 600 --require-pto-isa
 #   # HCCL UT + L3 examples — container MUST use --pid=host.
 #   # Scope LD_PRELOAD to the test process inside the job.
 #   LD_PRELOAD=${CANN_HOME}/arch-linux/lib64/libhccl.so \
@@ -253,7 +257,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Clone pypto at the pinned commit (changing PYPTO_COMMIT busts the layer cache automatically).
 # Uses a blobless clone (--filter=blob:none) so any commit SHA can be checked out;
 # GitHub does not allow shallow-fetching arbitrary SHAs directly.
-ARG PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331
+ARG PYPTO_COMMIT=3a621b90ad1391741ab2a878a6580877587b108b
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto.git "${PYPTO_DIR}" && \
     if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
       git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \
@@ -329,9 +333,9 @@ ENV PTO_ISA_ROOT=${PTO_ISA_DIR}
 # replaced by the pinned wheel, which is cp310-only while the image's python is
 # 3.12; that ABI gap is why PTOAS lives in a venv at all. So CANN's copy stays
 # for CANN's consumers, and ours wins for ours.
-ARG PTOAS_VERSION=v0.80
-ARG PTOAS_SHA256_X86_64=6de40a7559b5115f39561c998609d489b9b2b0b285b8320dbf6712a90605425f
-ARG PTOAS_SHA256_AARCH64=cb67e0fbf1ad3f09d1c1cdc906b8ac08807a18dcf356b320abd522741acbfae2
+ARG PTOAS_VERSION=v0.85
+ARG PTOAS_SHA256_X86_64=a63fe8e0c66fbc0900819c1364a4b3f944ff1635d19d61f0610b283f62ca4d25
+ARG PTOAS_SHA256_AARCH64=eb3194d90e0ae3bf08180bab360510eebd7247dae921c885a1de31452d1e8610
 RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m).whl" && \
     case "$(uname -m)" in \
       x86_64) PTOAS_SHA256="${PTOAS_SHA256_X86_64}" ;; \

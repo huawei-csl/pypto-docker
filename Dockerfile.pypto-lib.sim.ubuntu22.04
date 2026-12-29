@@ -19,12 +19,12 @@
 # Prerequisite base image (build once):
 #   docker build -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
 #
-# BUILD (defaults — pinned pypto-lib a0044b21):
+# BUILD (defaults — pinned pypto-lib ec774c33):
 #   docker build -t pypto-lib-hw-native-sys:sim -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 #
 # BUILD (custom pypto-lib commit):
 #   docker build \
-#     --build-arg PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f \
+#     --build-arg PYPTO_LIB_COMMIT=ec774c33eea260f9c323dbb652d97629b72e795f \
 #     -t pypto-lib-hw-native-sys:sim \
 #     -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 #
@@ -63,7 +63,7 @@ ARG BASE_IMAGE=pypto3-hw-native-sys:sim
 FROM ${BASE_IMAGE}
 
 ARG INSTALL_PREFIX=/opt
-ARG PYPTO_LIB_COMMIT=a0044b21dc89d3053901088b482f0c4b64a0f05f
+ARG PYPTO_LIB_COMMIT=ec774c33eea260f9c323dbb652d97629b72e795f
 
 ENV PYPTO_LIB_DIR=${INSTALL_PREFIX}/pypto-lib
 

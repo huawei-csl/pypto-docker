@@ -31,7 +31,7 @@
 #   PYPTO_COMMIT    (default: full SHA of github main) — must exist on github.com/hw-native-sys/pypto
 #                   Use 40-char SHA when pinning an older commit (GitHub fetch rejects short SHAs).
 #   PTO_ISA_COMMIT  (default: auto)         — pto-isa commit; auto-derived from runtime/pto_isa.pin if not set
-#   PTOAS_VERSION   (default: v0.80)        — PTOAS release (must match pypto CI)
+#   PTOAS_VERSION   (default: v0.85)        — PTOAS release (must match pypto CI)
 #   BUILD_TARGETS   (default: build_package_a5)
 #                   runtime targets; A5 RDMA/HNS1825 uses pinned PTO-ISA RDMA headers,
 #                   so no external HCCP/libibverbs header staging is needed.
@@ -50,7 +50,7 @@
 #   docker build -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
 #
 # BUILD (custom prefix / pinned pto-isa / different commit):
-#   docker build --build-arg PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331 -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
+#   docker build --build-arg PYPTO_COMMIT=3a621b90ad1391741ab2a878a6580877587b108b -t pypto3-hw-native-sys:a5 - < Dockerfile.hw-native-sys.a5.cann9.0
 #
 #
 # OPTIONAL EXTRA MOUNTS (add only if the path exists on the host — docker
@@ -174,7 +174,7 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 # Clone pypto at the pinned commit (changing PYPTO_COMMIT busts the layer cache automatically).
 # Uses a blobless clone (--filter=blob:none) so any commit SHA can be checked out;
 # GitHub does not allow shallow-fetching arbitrary SHAs directly.
-ARG PYPTO_COMMIT=9cdff3ec8b36fe5895497650bb461b392c0f3331
+ARG PYPTO_COMMIT=3a621b90ad1391741ab2a878a6580877587b108b
 RUN git clone --filter=blob:none https://github.com/hw-native-sys/pypto.git "${PYPTO_DIR}" && \
     if ! git -C "${PYPTO_DIR}" cat-file -e "${PYPTO_COMMIT}^{commit}" 2>/dev/null; then \
       git -C "${PYPTO_DIR}" fetch origin "${PYPTO_COMMIT}"; \
@@ -250,9 +250,9 @@ ENV PTO_ISA_ROOT=${PTO_ISA_DIR}
 # replaced by the pinned wheel, which is cp310-only while the image's python is
 # 3.12; that ABI gap is why PTOAS lives in a venv at all. So CANN's copy stays
 # for CANN's consumers, and ours wins for ours.
-ARG PTOAS_VERSION=v0.80
-ARG PTOAS_SHA256_X86_64=6de40a7559b5115f39561c998609d489b9b2b0b285b8320dbf6712a90605425f
-ARG PTOAS_SHA256_AARCH64=cb67e0fbf1ad3f09d1c1cdc906b8ac08807a18dcf356b320abd522741acbfae2
+ARG PTOAS_VERSION=v0.85
+ARG PTOAS_SHA256_X86_64=a63fe8e0c66fbc0900819c1364a4b3f944ff1635d19d61f0610b283f62ca4d25
+ARG PTOAS_SHA256_AARCH64=eb3194d90e0ae3bf08180bab360510eebd7247dae921c885a1de31452d1e8610
 RUN PTOAS_WHEEL="ptoas-${PTOAS_VERSION#v}-cp310-cp310-manylinux_2_34_$(uname -m).whl" && \
     case "$(uname -m)" in \
       x86_64) PTOAS_SHA256="${PTOAS_SHA256_X86_64}" ;; \
