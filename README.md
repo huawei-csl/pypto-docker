@@ -124,7 +124,7 @@ Build standalone hw-native-sys image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg PYPTO_COMMIT=3a621b90ad1391741ab2a878a6580877587b108b \
+  --build-arg PYPTO_COMMIT=a097ec701ae76d70725049acc6ced70d993be76e \
   --build-arg PTO_ISA_COMMIT=755ef847716d6270484636953c6b0c418285447a \
   -t pypto3-hw-native-sys:cann9 \
   - < Dockerfile.hw-native-sys.cann9.0
@@ -149,7 +149,7 @@ Build standalone simpler image (custom commit/pinning):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=d4b5120c76bf14d9da26fb33b79f0011ed16ae57 \
+  --build-arg SIMPLER_COMMIT=8c8e5041dd71fa56aabbe3fdf9f8b4e127dc08e8 \
   --build-arg PTO_ISA_COMMIT=755ef847716d6270484636953c6b0c418285447a \
   -t simpler-cann9 \
   - < Dockerfile.simpler.cann9.0
@@ -191,7 +191,7 @@ docker build -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu2
 Build standalone local simulation image (pinned commits):
 
 ```bash
-docker build --build-arg PYPTO_COMMIT=3a621b90ad1391741ab2a878a6580877587b108b --build-arg PTO_ISA_COMMIT=755ef847716d6270484636953c6b0c418285447a -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
+docker build --build-arg PYPTO_COMMIT=a097ec701ae76d70725049acc6ced70d993be76e --build-arg PTO_ISA_COMMIT=755ef847716d6270484636953c6b0c418285447a -t pypto3-hw-native-sys:sim -f Dockerfile.hw-native-sys.sim.ubuntu22.04 .
 ```
 
 Build standalone simpler simulation image (no NPU, no pypto):
@@ -204,7 +204,7 @@ Build standalone simpler simulation image (pinned commits):
 
 ```bash
 docker build \
-  --build-arg SIMPLER_COMMIT=d4b5120c76bf14d9da26fb33b79f0011ed16ae57 \
+  --build-arg SIMPLER_COMMIT=8c8e5041dd71fa56aabbe3fdf9f8b4e127dc08e8 \
   --build-arg PTO_ISA_COMMIT=755ef847716d6270484636953c6b0c418285447a \
   -t simpler-hw-native-sys:sim \
   -f Dockerfile.simpler.sim.ubuntu22.04 .
@@ -221,7 +221,7 @@ Build pypto-lib simulation image (custom pypto-lib commit):
 
 ```bash
 docker build \
-  --build-arg PYPTO_LIB_COMMIT=ec774c33eea260f9c323dbb652d97629b72e795f \
+  --build-arg PYPTO_LIB_COMMIT=e3d0c655325e10571bb55eefc5f94987de272d42 \
   -t pypto-lib-hw-native-sys:sim \
   -f Dockerfile.pypto-lib.sim.ubuntu22.04 .
 ```
